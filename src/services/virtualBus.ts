@@ -368,6 +368,11 @@ export class VirtualCanBus {
       }
       case 'SafetyRequest':
         return { IGNITION_STATE: 2, PARK_MODE: 1, IMMOBILIZER_LOCK_REQUEST: 0 };
+      case 'ShutdownRequest':
+        // The simulated ride never powers down: idle request, no reason, no deadline.
+        return { SHUTDOWN_REQUEST: 0, SHUTDOWN_REASON: 0, SHUTDOWN_REQUEST_ID: 0, SHUTDOWN_DEADLINE: 0 };
+      case 'ShutdownAck':
+        return { SHUTDOWN_ACK_STATE: 0, SHUTDOWN_ACK_ID: 0 };
       default:
         return null; // a message the simulation does not model is not sent
     }
