@@ -174,35 +174,45 @@ export const OscilloscopePanel: React.FC<OscilloscopePanelProps> = ({ store }) =
   const channels = availableChannels(store);
   const channelByKey = useMemo(() => new Map(channels.map((c) => [c.key, c])), [channels]);
 
-  /** Traces to draw; math channels are computed only over the visible window (+1 s). */
-  const buildTraces = (fromTime: number): Trace[] => {
-    const plain: Trace[] = enabled.map((key, i) => {
-      const info = channelByKey.get(key);
-      return { key, label: info?.label ?? key, unit: info?.unit ?? '', slot: i, series: store.history.get(key) ?? EMPTY, dashed: false };
-    });
-    const math: Trace[] = mathChannels
-      .filter((m) => m.enabled)
-      .map((m, i) => ({
-        key: m.id,
-        label: `[math] ${m.label}`,
-        unit: m.unit,
-        slot: plain.length + i,
-        series: seriesOf(computeMathChannel(m, store.history, fromTime)),
-        dashed: true,
-      }));
-    return [...plain, ...math];
-  };
-
-  const latestOf = (trs: Trace[]) => {
+  const latestOf = (series: SeriesLike[]) => {
     let latest = 0;
-    trs.forEach((t) => {
-      if (t.series.length > 0) latest = Math.max(latest, t.series.timeAt(t.series.length - 1));
+    series.forEach((s) => {
+      if (s.length > 0) latest = Math.max(latest, s.timeAt(s.length - 1));
     });
     return latest === 0 ? store.lastTime : latest;
   };
 
-  const traces = buildTraces(store.lastTime - timeWindowSec - 1);
-  const latestTime = latestOf(traces);
+  /**
+   * Traces to draw; math channels are computed only over the last `spanSec` (+1 s), or over
+   * the whole capture without it. The window ends at the last plotted sample, not at the
+   * capture time: the plotted channels can be silent while other messages go on.
+   */
+  const buildTraces = (spanSec = Infinity): Trace[] => {
+    const plain: Trace[] = enabled.map((key, i) => {
+      const info = channelByKey.get(key);
+      return { key, label: info?.label ?? key, unit: info?.unit ?? '', slot: i, series: store.history.get(key) ?? EMPTY, dashed: false };
+    });
+    const activeMath = mathChannels.filter((m) => m.enabled);
+    // A two-input channel ends with the input that ends first.
+    const inputs = activeMath.map((m) => {
+      const a = store.history.get(m.a) ?? EMPTY;
+      const b = m.b ? store.history.get(m.b) ?? EMPTY : a;
+      return a.length > 0 && b.length > 0 && b.timeAt(b.length - 1) < a.timeAt(a.length - 1) ? b : a;
+    });
+    const fromTime = latestOf([...plain.map((t) => t.series), ...inputs]) - spanSec - 1;
+    const math: Trace[] = activeMath.map((m, i) => ({
+      key: m.id,
+      label: `[math] ${m.label}`,
+      unit: m.unit,
+      slot: plain.length + i,
+      series: seriesOf(computeMathChannel(m, store.history, fromTime)),
+      dashed: true,
+    }));
+    return [...plain, ...math];
+  };
+
+  const traces = buildTraces(timeWindowSec);
+  const latestTime = latestOf(traces.map((t) => t.series));
   const startTime = Math.max(0, latestTime - timeWindowSec);
   const cursorTime = (frac: number) => startTime + frac * timeWindowSec;
 
@@ -271,8 +281,8 @@ export const OscilloscopePanel: React.FC<OscilloscopePanelProps> = ({ store }) =
     }
 
     const pad = 14 * dpr;
-    const trs = build(store.lastTime - span - 1);
-    const t1 = latestFn(trs);
+    const trs = build(span);
+    const t1 = latestFn(trs.map((tr) => tr.series));
     const t0 = Math.max(0, t1 - span);
     trs.forEach((tr) => drawTrace(ctx, tr, palette[tr.slot % palette.length], t0, span, width, height, pad, dpr));
 
@@ -316,7 +326,7 @@ export const OscilloscopePanel: React.FC<OscilloscopePanelProps> = ({ store }) =
   };
 
   const handleExportCsv = () => {
-    const all = buildTraces(-Infinity);
+    const all = buildTraces();
     const data: CsvExportChannel[] = all.map((t) => {
       const pts: { time: number; value: number }[] = [];
       for (let i = 0; i < t.series.length; i++) pts.push({ time: t.series.timeAt(i), value: t.series.valueAt(i) });

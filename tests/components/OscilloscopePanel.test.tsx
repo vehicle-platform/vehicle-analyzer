@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { OscilloscopePanel } from '@/components/OscilloscopePanel';
+import { signalKey } from '@/services/pipeline';
 import { createStore, ingestFrame, platformMessage, setThemeColors } from './helpers';
 
 interface FakeCtx {
@@ -261,5 +262,47 @@ describe('OscilloscopePanel', () => {
       URL.createObjectURL = origCreate;
       URL.revokeObjectURL = origRevoke;
     }
+  });
+
+  it('keeps the math trace when the plotted channels are silent and the capture goes on', () => {
+    const store = populateStore(10);
+    // The plotted channels end at 4.5 s; another message keeps the capture running to 60 s.
+    const other = platformMessage((m) => !['VehicleEngine', 'VehicleSpeed', 'EkfLean'].includes(m.name));
+    ingestFrame(store, other, 60, {}, 0);
+    expect(store.lastTime).toBe(60);
+    render(<OscilloscopePanel store={store} />);
+    expect(screen.getByText('0.00 – 4.50 s')).toBeTruthy();
+    flushRaf(100);
+    const lines = fakeCtx.lineTos;
+
+    fireEvent.click(screen.getByRole('button', { name: /math/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'add math channel' }));
+    const entry = screen.getByRole('button', { name: /^Remove \[math\]/ }).parentElement!;
+    // d(lean)/dt = 3 deg per 0.5 s
+    expect(entry.textContent).toContain('6');
+    expect(entry.textContent).not.toContain('–');
+    fakeCtx.lineTos = 0;
+    flushRaf(200);
+    expect(fakeCtx.lineTos).toBeGreaterThan(lines);
+
+    // Only the math channel left: its window ends at the last sample of its inputs.
+    for (const b of screen.getAllByRole('button', { name: /^Remove (?!\[math\])/ })) fireEvent.click(b);
+    expect(screen.getByText('0.00 – 4.50 s')).toBeTruthy();
+  });
+
+  it('ends a two-input math trace with the input that ends first', () => {
+    const store = populateStore(10);
+    const eng = platformMessage((m) => m.name === 'VehicleEngine');
+    ingestFrame(store, eng, 60, { ENGINE_SPEED: 3000 }, 0);
+    render(<OscilloscopePanel store={store} />);
+    fireEvent.click(screen.getByRole('button', { name: /math/i }));
+    fireEvent.change(screen.getByLabelText('Operation'), { target: { value: 'difference' } });
+    fireEvent.change(screen.getByLabelText('Input A'), { target: { value: signalKey('VehicleEngine', 'ENGINE_SPEED') } });
+    fireEvent.change(screen.getByLabelText('Input B'), { target: { value: signalKey('VehicleSpeed', 'VEHICLE_SPEED') } });
+    fireEvent.click(screen.getByRole('button', { name: 'add math channel' }));
+    for (const b of screen.getAllByRole('button', { name: /^Remove (?!\[math\])/ })) fireEvent.click(b);
+    expect(screen.getByText('0.00 – 4.50 s')).toBeTruthy();
+    // 2000 + 9 * 250 - (40 + 9 * 5)
+    expect(screen.getByRole('button', { name: /^Remove \[math\]/ }).parentElement!.textContent).toContain('4165');
   });
 });
