@@ -54,6 +54,8 @@ export class CaptureStore {
   public lastTime = 0;
   /** Wall clock (performance.now, ms) when the newest frame arrived; 0 before the first. */
   public lastIngestWallMs = 0;
+  /** Source time without any frame, in seconds, updated once per second; 0 while frames arrive. */
+  public silentSec = 0;
   public customPlatformDbc: string | null = null;
   /**
    * Label, group and unit of recorded session series that defs do not describe (sensor, derived).
@@ -81,6 +83,7 @@ export class CaptureStore {
     this.totalRx += 1;
     this.lastTime = frame.timestamp;
     this.lastIngestWallMs = performance.now();
+    this.silentSec = 0;
     this.meter.add(frame);
 
     const prev = this.framesByKey.get(key);
@@ -114,6 +117,7 @@ export class CaptureStore {
     this.pushPoint(key, time, value);
     if (time > this.lastTime) this.lastTime = time;
     this.lastIngestWallMs = performance.now();
+    this.silentSec = 0;
     this.dataVersion++;
     this.notify();
   }
@@ -157,8 +161,8 @@ export class CaptureStore {
   public sampleSecond(sourceSec: number, clockRate = 0) {
     this.busLoad = new Map(this.meter.sample(sourceSec));
     const silentMs = this.lastIngestWallMs > 0 ? performance.now() - this.lastIngestWallMs : 0;
-    const elapsedSec = silentMs >= SILENT_SOURCE_MS ? (silentMs / 1000) * clockRate : 0;
-    this.pipeline.checkTimeouts(this.lastTime + elapsedSec);
+    this.silentSec = silentMs >= SILENT_SOURCE_MS ? (silentMs / 1000) * clockRate : 0;
+    this.pipeline.checkTimeouts(this.lastTime + this.silentSec);
     this.notify();
   }
 
@@ -199,6 +203,7 @@ export class CaptureStore {
     this.totalRx = 0;
     this.lastTime = 0;
     this.lastIngestWallMs = 0;
+    this.silentSec = 0;
     this.meter.reset();
     this.pipeline.reset();
     this.monitor.reset();
