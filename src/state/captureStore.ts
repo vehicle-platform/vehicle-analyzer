@@ -27,6 +27,11 @@ export interface SeriesPoint {
 export const LOG_CAPACITY = 50_000;
 /** Samples kept per signal: 12 000 (4 min at 50 Hz), two Float64Arrays each. */
 export const HISTORY_CAPACITY = 12_000;
+/**
+ * Wall time without any frame before the source counts as silent. Well above the batching of
+ * the USB and WebSocket sources, so a late batch never causes a false E2E timeout.
+ */
+export const SILENT_SOURCE_MS = 1000;
 /** Tables and text re-render at most this often; the oscilloscope draws on its own animation frames. */
 export const UI_REFRESH_MS = 66;
 
@@ -143,10 +148,17 @@ export class CaptureStore {
     ring.push(time, value);
   }
 
-  /** Once per second of wall time: bus load (in source time) and E2E timeouts. */
-  public sampleSecond(sourceSec: number) {
+  /**
+   * Once per second of wall time: bus load (in source time) and E2E timeouts. `clockRate` is the
+   * speed of the source clock (1 = live, the playback speed in a running replay, 0 = paused).
+   * When no frame at all has arrived for SILENT_SOURCE_MS, the elapsed time counts too: without
+   * it a bus that goes completely silent would keep its last E2E status forever.
+   */
+  public sampleSecond(sourceSec: number, clockRate = 0) {
     this.busLoad = new Map(this.meter.sample(sourceSec));
-    this.pipeline.checkTimeouts(this.lastTime);
+    const silentMs = this.lastIngestWallMs > 0 ? performance.now() - this.lastIngestWallMs : 0;
+    const elapsedSec = silentMs >= SILENT_SOURCE_MS ? (silentMs / 1000) * clockRate : 0;
+    this.pipeline.checkTimeouts(this.lastTime + elapsedSec);
     this.notify();
   }
 
