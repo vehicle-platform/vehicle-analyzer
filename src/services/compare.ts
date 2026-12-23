@@ -1,4 +1,5 @@
 import { csvCell } from './csv';
+import { isPositionName } from './positionRule';
 import type { PerGearSummary, RecordedSeries, RideSummary, RideSummaryRange, RideSummarySignal, SeriesResponse } from './sessionClient';
 
 /**
@@ -55,10 +56,8 @@ export interface CompareResult {
 
 // ------------------------------------------------------------------ guards
 
-/** Position channels are never compared or exported (D-076): latitude / longitude and short forms. */
-export function isPositionChannel(name: string): boolean {
-  return /latitude|longitude|(^|[._:\s-])(lat|lon|lng)($|[._:\s-])/i.test(name);
-}
+/** Position channels (latitude, longitude, height) are never compared or exported (D-076). */
+export const isPositionChannel = isPositionName;
 
 // ------------------------------------------------------------------ interpolation
 
