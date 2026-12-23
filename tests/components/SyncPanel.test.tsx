@@ -233,4 +233,54 @@ describe('SyncPanel', () => {
     unmount();
     expect(cancel).toHaveBeenCalledTimes(3);
   });
+
+  describe('while the file is still being read', () => {
+    /** Replaces FileReader by one the test finishes by hand. */
+    function manualReader() {
+      const readers: { onload: ((e: unknown) => void) | null; onerror: (() => void) | null; error: Error | null }[] = [];
+      class Manual {
+        onload: ((e: unknown) => void) | null = null;
+        onerror: (() => void) | null = null;
+        error: Error | null = null;
+        constructor() {
+          readers.push(this);
+        }
+        readAsText() {}
+      }
+      vi.stubGlobal('FileReader', Manual);
+      return readers;
+    }
+    const file = new File(['x'], 'ride.asc', { type: 'text/plain' });
+    const loaded = { target: { result: '0.001 2 021 Rx d 1 00\n' } };
+
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('starts no import after the view was left', () => {
+      const readers = manualReader();
+      const { container, unmount } = render(<SyncPanel store={createStore()} source="local_file" onLogLoaded={vi.fn()} />);
+      fireEvent.change(getInputs(container).log, { target: { files: [file] } });
+      unmount();
+      readers[0].onload?.(loaded);
+      expect(startLogIngestMock).not.toHaveBeenCalled();
+    });
+
+    it('starts no import after cancel', () => {
+      const readers = manualReader();
+      const { container } = render(<SyncPanel store={createStore()} source="local_file" onLogLoaded={vi.fn()} />);
+      fireEvent.change(getInputs(container).log, { target: { files: [file] } });
+      fireEvent.click(screen.getByRole('button', { name: 'cancel' }));
+      act(() => readers[0].onload?.(loaded));
+      expect(startLogIngestMock).not.toHaveBeenCalled();
+    });
+
+    it('reports a file that cannot be read instead of importing forever', () => {
+      const readers = manualReader();
+      const { container } = render(<SyncPanel store={createStore()} source="local_file" onLogLoaded={vi.fn()} />);
+      fireEvent.change(getInputs(container).log, { target: { files: [file] } });
+      readers[0].error = new Error('permission lost');
+      act(() => readers[0].onerror?.());
+      expect(screen.getByText(/Could not import ride\.asc: permission lost/)).toBeTruthy();
+      expect(screen.queryByRole('progressbar')).toBeNull();
+    });
+  });
 });
