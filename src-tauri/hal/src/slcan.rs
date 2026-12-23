@@ -231,13 +231,22 @@ pub fn parse_frame(line: &str, rx_time: Duration) -> Option<Frame> {
     if rest.len() < id_len + 1 {
         return None;
     }
+    // from_str_radix also takes a sign ("+12"), which no adapter sends.
+    let is_hex = |text: &str| text.bytes().all(|b| b.is_ascii_hexdigit());
+    if !is_hex(&rest[..id_len]) {
+        return None;
+    }
     let id = u32::from_str_radix(&rest[..id_len], 16).ok()?;
+    let max_id = if extended { 0x1FFF_FFFF } else { 0x7FF };
+    if id > max_id {
+        return None; // no CAN identifier has more than 11 or 29 bits
+    }
     let dlc = rest[id_len..id_len + 1].parse::<usize>().ok()?;
     if dlc > 8 {
         return None;
     }
     let hex = &rest[id_len + 1..];
-    if hex.len() < dlc * 2 {
+    if hex.len() < dlc * 2 || !is_hex(&hex[..dlc * 2]) {
         return None;
     }
     let data = (0..dlc)
@@ -480,6 +489,15 @@ mod tests {
         assert!(parse_frame("t12390011", T0).is_none()); // dlc 9
         assert!(parse_frame("t1232zz", T0).is_none());
         assert!(parse_frame("t1", T0).is_none());
+    }
+
+    #[test]
+    fn frame_parsing_rejects_signs_and_identifiers_out_of_range() {
+        for line in ["t8000", "tFFF0", "T200000000", "t+121AA", "t1231+A"] {
+            assert!(parse_frame(line, T0).is_none(), "{line}");
+        }
+        assert_eq!(parse_frame("t7FF0", T0).unwrap().id, 0x7FF);
+        assert_eq!(parse_frame("T1FFFFFFF0", T0).unwrap().id, 0x1FFF_FFFF);
     }
 
     #[test]
