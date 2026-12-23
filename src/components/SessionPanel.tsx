@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CLEARTEXT_WARNING, isCleartextRemoteUrl } from '../services/cleartext';
 import { Note, Segmented, TermButton, TermInput, Toolbar, cn } from '../ui/primitives';
 import { Empty, GutterMark, ListHead } from '../ui/panel-parts';
@@ -38,15 +38,45 @@ export const SessionPanel: React.FC<SessionPanelProps> = ({ token, onTokenChange
   const [localSelected, setLocalSelected] = useState<string | null>(null);
   const selected = selectedSessionId !== undefined ? selectedSessionId : localSelected;
   const rideSummary = useRideSummary(token, serverUrl, selected);
-  const [report, setReport] = useState<unknown>(null);
+  const [reportNonce, setReportNonce] = useState(0);
+  const [reportState, setReportState] = useState<{ key: string; report: unknown; error: string | null } | null>(null);
   const [status, setStatus] = useState<string>('');
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState<boolean>(false);
+  const [requestError, setError] = useState<string | null>(null);
+  const [requestBusy, setBusy] = useState<boolean>(false);
   const [filter, setFilter] = useState<SessionFilter>(() => loadSessionFilter());
 
   useEffect(() => {
     saveSessionFilter(filter);
   }, [filter]);
+
+  // Editing the URL/token inputs must not fetch: the effect reads the latest values from here.
+  const connection = useRef({ serverUrl, token });
+  useEffect(() => {
+    connection.current = { serverUrl, token };
+  }, [serverUrl, token]);
+
+  // The report follows the selection, also when it was made in another view. An answer that is
+  // no longer for the selected session is dropped, so a slow one never shows under another id.
+  const reportKey = selected && serverUrl.trim() ? `${reportNonce}:${selected}` : null;
+  useEffect(() => {
+    if (!selected || !reportKey) return;
+    let cancelled = false;
+    new SessionClient(connection.current.serverUrl, connection.current.token)
+      .getReport(selected)
+      .then((report) => {
+        if (!cancelled) setReportState({ key: reportKey, report, error: null });
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) setReportState({ key: reportKey, report: null, error: e instanceof Error ? e.message : 'Request failed.' });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selected, reportKey]);
+  const currentReport = reportState && reportState.key === reportKey ? reportState : null;
+  const report = currentReport?.report ?? null;
+  const error = requestError ?? currentReport?.error ?? null;
+  const busy = requestBusy || (reportKey !== null && currentReport === null);
 
   const client = useMemo(() => new SessionClient(serverUrl, token), [serverUrl, token]);
   const reportRows = useMemo(() => (report === null ? null : summarizeReport(report)), [report]);
@@ -75,10 +105,8 @@ export const SessionPanel: React.FC<SessionPanelProps> = ({ token, onTokenChange
   const select = (id: string) => {
     setLocalSelected(id);
     onSelect?.(id);
-    setReport(null);
-    void run(async () => {
-      setReport(await client.getReport(id));
-    });
+    setError(null);
+    setReportNonce((value) => value + 1);
   };
 
   const open = (mode: 'replay' | 'all') => {

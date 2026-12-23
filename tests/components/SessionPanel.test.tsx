@@ -157,3 +157,49 @@ describe('SessionPanel ride summary', () => {
     expect(screen.getByText('ride summary')).toBeTruthy();
   });
 });
+
+describe('SessionPanel report', () => {
+  const panel = (selectedSessionId?: string) => (
+    <SessionPanel
+      token=""
+      onTokenChange={vi.fn()}
+      serverUrl="http://localhost:8000"
+      onServerUrlChange={vi.fn()}
+      onLoad={vi.fn()}
+      selectedSessionId={selectedSessionId}
+    />
+  );
+
+  it('drops a slow report of a session that is no longer selected', async () => {
+    let answerFirst: (response: Response) => void = () => {};
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: string | URL | Request) => {
+        const url = String(input);
+        if (url.endsWith('/sessions')) return Promise.resolve(jsonResponse(ROWS));
+        if (url.endsWith('/ride-1/report')) return new Promise<Response>((resolve) => (answerFirst = resolve));
+        if (url.endsWith('/ride-2/report')) return Promise.resolve(jsonResponse({ marker: 'second' }));
+        return Promise.resolve(jsonResponse({}));
+      })
+    );
+    render(panel());
+    fireEvent.click(screen.getByRole('button', { name: /Refresh/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /ride-1/ }));
+    fireEvent.click(screen.getByRole('button', { name: /ride-2/ }));
+    expect(await screen.findByText('second')).toBeTruthy();
+
+    answerFirst(jsonResponse({ marker: 'first' }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByText('first')).toBeNull();
+    expect(screen.getByText('second')).toBeTruthy();
+  });
+
+  it('loads the report of a session that another view selected', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request) => jsonResponse(String(input).endsWith('/ride-9/report') ? { marker: 'from history' } : {}))
+    );
+    render(panel('ride-9'));
+    expect(await screen.findByText('from history')).toBeTruthy();
+  });
+});
