@@ -44,7 +44,7 @@ describe('app/useSampling', () => {
     const rxCounterRef = { current: 50 };
 
     const Probe = ({ replaying, speed }: { replaying: boolean; speed: number }) => {
-      useSampling(store, replaying, speed, rxCounterRef, setMsgPerSec);
+      useSampling(store, replaying, speed, replaying ? speed : 0, rxCounterRef, setMsgPerSec);
       return null;
     };
 
@@ -64,6 +64,7 @@ describe('app/useSampling', () => {
     });
     expect(sampleSpy).toHaveBeenCalledTimes(2);
     expect(sampleSpy.mock.calls[1][0]).toBeCloseTo(2.0, 1);
+    expect(sampleSpy.mock.calls.map((call) => call[1])).toEqual([0, 2]);
     expect(setMsgPerSec).toHaveBeenCalledWith(120);
   });
 });

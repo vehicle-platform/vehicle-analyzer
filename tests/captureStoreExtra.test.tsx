@@ -5,6 +5,7 @@ import { CaptureStore, UI_REFRESH_MS } from '@/state/captureStore';
 import { useCapture } from '@/state/useCapture';
 import { DEFS } from '@/defs';
 import { frameKey } from '@/services/capture';
+import { e2eProtect } from '@/services/e2e';
 import type { CanFrame } from '@/types/can';
 
 afterEach(() => {
@@ -101,5 +102,42 @@ describe('CaptureStore & useCapture', () => {
     expect(store.recordedMeta.has('sensor.x')).toBe(true);
     store.resetRecordedMeta();
     expect(store.recordedMeta.size).toBe(0);
+  });
+});
+
+describe('E2E timeout of a silent bus', () => {
+  const msg = DEFS.platform.messages.find((m) => m.e2e && m.cycleTimeMs)!;
+  const status = (store: CaptureStore) => store.pipeline.getE2EStats()[0].status;
+
+  /** A store that has just received valid frames of one protected message. */
+  const running = () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    vi.advanceTimersByTime(10);
+    const store = new CaptureStore(DEFS);
+    for (let i = 0; i < 3; i++) {
+      const data = e2eProtect(msg.e2e!.dataId, new Array<number>(msg.dlc).fill(0), i);
+      store.ingest({ ...makeVehicleFrame(msg.id, data, 1 + (i * msg.cycleTimeMs!) / 1000), bus: 'platform' });
+    }
+    expect(status(store)).toBe('OK');
+    return store;
+  };
+
+  it('reports NO_NEW_DATA when every frame stops', () => {
+    const store = running();
+    vi.advanceTimersByTime(2000);
+    store.sampleSecond(1, 1);
+    expect(status(store)).toBe('NO_NEW_DATA');
+    expect(store.pipeline.getE2EStats()[0].counts.NO_NEW_DATA).toBe(1);
+  });
+
+  it('does not time out while paused, or for a batch that is only a little late', () => {
+    const paused = running();
+    vi.advanceTimersByTime(60_000);
+    paused.sampleSecond(1, 0);
+    expect(status(paused)).toBe('OK');
+    const late = running();
+    vi.advanceTimersByTime(900);
+    late.sampleSecond(1, 1);
+    expect(status(late)).toBe('OK');
   });
 });
