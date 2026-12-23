@@ -81,6 +81,10 @@ export interface DbcSignalDef {
   unit: string;
   comment?: string;
   receivers?: string[];
+  /** The multiplexor (`M`): its raw value selects which multiplexed signals a frame carries. */
+  isMultiplexor?: boolean;
+  /** Multiplexed signal (`m<n>`): present only when the multiplexor's raw value is `n`. */
+  muxValue?: number;
   /** Value table (VAL_): raw value -> name. */
   values?: Record<number, string>;
 }

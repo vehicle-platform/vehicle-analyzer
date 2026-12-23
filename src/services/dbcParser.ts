@@ -18,7 +18,7 @@ export function parseDbc(dbcText: string): DbcCatalog {
   const boRegex = /^BO_\s+(\d+)\s+([A-Za-z0-9_]+)\s*:\s*(\d+)\s+([A-Za-z0-9_]+)/;
   // SG_ NAME [M|m0] : start|len@order sign (factor,offset) [min|max] "unit" receivers
   const sgRegex =
-    /^SG_\s+([A-Za-z0-9_]+)\s*(?:M|m\d+M?)?\s*:\s*(\d+)\|(\d+)@([01])([+-])\s*\(([^,]+),([^)]+)\)\s*\[([^|]+)\|([^\]]+)\]\s*"([^"]*)"\s*(.*)$/;
+    /^SG_\s+([A-Za-z0-9_]+)\s*(M|m\d+M?)?\s*:\s*(\d+)\|(\d+)@([01])([+-])\s*\(([^,]+),([^)]+)\)\s*\[([^|]+)\|([^\]]+)\]\s*"([^"]*)"\s*(.*)$/;
 
   for (const rawLine of lines) {
     const line = rawLine.trim();
@@ -61,16 +61,18 @@ export function parseDbc(dbcText: string): DbcCatalog {
       if (sg) {
         currentMsg.signals.push({
           name: sg[1],
-          startBit: parseInt(sg[2], 10),
-          bitLength: parseInt(sg[3], 10),
-          isLittleEndian: sg[4] === '1',
-          isSigned: sg[5] === '-',
-          factor: parseFloat(sg[6]),
-          offset: parseFloat(sg[7]),
-          min: parseFloat(sg[8]),
-          max: parseFloat(sg[9]),
-          unit: sg[10],
-          receivers: sg[11].split(',').map((r) => r.trim()).filter((r) => r && r !== 'Vector__XXX'),
+          startBit: parseInt(sg[3], 10),
+          bitLength: parseInt(sg[4], 10),
+          isLittleEndian: sg[5] === '1',
+          isSigned: sg[6] === '-',
+          factor: parseFloat(sg[7]),
+          offset: parseFloat(sg[8]),
+          min: parseFloat(sg[9]),
+          max: parseFloat(sg[10]),
+          unit: sg[11],
+          receivers: sg[12].split(',').map((r) => r.trim()).filter((r) => r && r !== 'Vector__XXX'),
+          ...(sg[2]?.endsWith('M') ? { isMultiplexor: true } : {}),
+          ...(sg[2]?.startsWith('m') ? { muxValue: parseInt(sg[2].slice(1), 10) } : {}),
         });
       }
     }
@@ -188,13 +190,31 @@ export function signalBitPositions(sig: DbcSignalDef): number[] {
 }
 
 /**
+ * The signals a payload carries. A multiplexed signal is present only when the multiplexor's
+ * raw value selects it; decoding it from any other frame would show a value that was never sent.
+ * With nested multiplexors (`m<n>M`) the DBC basic syntax does not say which one selects a
+ * signal (that needs SG_MUL_VAL_, not parsed here), so only the nested multiplexors themselves
+ * are kept and the other multiplexed signals are left out.
+ */
+function presentSignals(data: number[], messageDef: DbcMessageDef): DbcSignalDef[] {
+  const { signals } = messageDef;
+  if (!signals.some((s) => s.muxValue !== undefined)) return signals;
+  const root = signals.find((s) => s.isMultiplexor && s.muxValue === undefined);
+  const selected = root ? extractRawValue(data, root) : null;
+  const nested = signals.some((s) => s.isMultiplexor && s.muxValue !== undefined);
+  return signals.filter(
+    (s) => s.muxValue === undefined || (s.muxValue === selected && (!nested || s.isMultiplexor === true))
+  );
+}
+
+/**
  * Decodes raw CAN payload bytes using a message definition. Values are full precision;
  * formatting belongs to the UI.
  */
 export function decodeFrameSignals(data: number[], messageDef?: DbcMessageDef): Record<string, number | string> {
   if (!messageDef || messageDef.signals.length === 0) return {};
   const result: Record<string, number | string> = {};
-  for (const sig of messageDef.signals) {
+  for (const sig of presentSignals(data, messageDef)) {
     const raw = extractRawValue(data, sig);
     if (raw === null) continue;
     result[sig.name] = raw * sig.factor + sig.offset;
