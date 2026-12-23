@@ -22,7 +22,7 @@ export const DISTANCE_UNIT = 'km';
 export const DEFAULT_GRID_POINTS = 500;
 /**
  * A segment between two consecutive samples is a gap when it is longer than this many
- * times the median sample spacing of that series; the grid is null across a gap.
+ * times the median sample spacing of that series in time; the grid is null across a gap.
  */
 export const GAP_FACTOR = 5;
 
@@ -88,14 +88,15 @@ function medianSpacing(x: number[]): number {
 
 /**
  * Linear interpolation of (x, v) at each grid point. Null outside [x0, xN] (no
- * extrapolation) and inside a segment longer than gapFactor x the median spacing. `x` must
- * be strictly increasing (see cleanSeries); `grid` must be ascending.
+ * extrapolation) and inside a gap: a segment longer than gapFactor x the median spacing, or
+ * with `gaps` the segments i -> i + 1 it marks. `x` must be strictly increasing (see
+ * cleanSeries); `grid` must be ascending.
  */
-export function resample(x: number[], v: number[], grid: number[], gapFactor = GAP_FACTOR): (number | null)[] {
+export function resample(x: number[], v: number[], grid: number[], gapFactor = GAP_FACTOR, gaps?: readonly boolean[]): (number | null)[] {
   const out: (number | null)[] = new Array<number | null>(grid.length).fill(null);
   const n = Math.min(x.length, v.length);
   if (n === 0) return out;
-  const maxGap = gapFactor * medianSpacing(x.slice(0, n));
+  const maxGap = gaps ? Infinity : gapFactor * medianSpacing(x.slice(0, n));
   let i = 0;
   for (let k = 0; k < grid.length; k++) {
     const g = grid[k];
@@ -111,7 +112,7 @@ export function resample(x: number[], v: number[], grid: number[], gapFactor = G
       out[k] = v[i + 1];
       continue;
     }
-    if (x[i + 1] - x[i] > maxGap) continue;
+    if (gaps?.[i] || x[i + 1] - x[i] > maxGap) continue;
     const f = (g - x[i]) / (x[i + 1] - x[i]);
     out[k] = v[i] + f * (v[i + 1] - v[i]);
   }
@@ -130,8 +131,12 @@ export function makeGrid(lo: number, hi: number, points = DEFAULT_GRID_POINTS): 
 
 // ------------------------------------------------------------------ axes
 
-/** x (axis units) and values of one session's channel on the chosen axis. */
-function onAxis(s: SessionChannel, axis: CompareAxis): { x: number[]; v: number[] } | null {
+/**
+ * x (axis units) and values of one session's channel on the chosen axis. `gaps` (distance
+ * only) marks the segments that hold a gap: it is judged in time, because the distance
+ * between two samples grows with the speed and a fast stretch would look like a gap.
+ */
+function onAxis(s: SessionChannel, axis: CompareAxis, gapFactor: number): { x: number[]; v: number[]; gaps?: boolean[] } | null {
   if (axis === 'time') return cleanSeries(s.tMs.map((ms) => ms / 1000), s.v);
   if (!s.distance) return null;
   // Distance at each sample time, from the trip-distance series (no extrapolation, no
@@ -139,16 +144,21 @@ function onAxis(s: SessionChannel, axis: CompareAxis): { x: number[]; v: number[
   const d = cleanSeries(s.distance.tMs, s.distance.km);
   const sig = cleanSeries(s.tMs, s.v);
   const km = resample(d.x, d.v, sig.x);
+  const maxGap = gapFactor * medianSpacing(sig.x);
   const x: number[] = [];
   const v: number[] = [];
+  const gaps: boolean[] = [];
+  let gap = false; // a gap since the last kept point
   for (let i = 0; i < km.length; i++) {
     const k = km[i];
-    if (k !== null) {
-      x.push(k);
-      v.push(sig.v[i]);
-    }
+    if (k === null || (i > 0 && sig.x[i] - sig.x[i - 1] > maxGap)) gap = true;
+    if (k === null || (x.length > 0 && k <= x[x.length - 1])) continue;
+    if (x.length > 0) gaps.push(gap);
+    x.push(k);
+    v.push(sig.v[i]);
+    gap = false;
   }
-  return cleanSeries(x, v);
+  return { x, v, gaps };
 }
 
 /** Whether both sessions can be compared per distance, and why not otherwise. */
@@ -203,15 +213,15 @@ export function compareSessions(
     const av = distanceAvailability(a, b);
     if (!av.ok) throw new Error(av.reason);
   }
-  const pa = onAxis(a, axis);
-  const pb = onAxis(b, axis);
+  const pa = onAxis(a, axis, gapFactor);
+  const pb = onAxis(b, axis, gapFactor);
   const base = { axis, axisUnit: axis === 'time' ? 's' : DISTANCE_UNIT, channel: a.channel, unit: a.unit, sessionA: a.sessionId, sessionB: b.sessionId };
   if (!pa || !pb || pa.x.length === 0 || pb.x.length === 0) return { ...base, x: [], a: [], b: [], diff: [] };
   const lo = Math.max(pa.x[0], pb.x[0]);
   const hi = Math.min(pa.x[pa.x.length - 1], pb.x[pb.x.length - 1]);
   const x = makeGrid(lo, hi, points);
-  const ra = resample(pa.x, pa.v, x, gapFactor);
-  const rb = resample(pb.x, pb.v, x, gapFactor);
+  const ra = resample(pa.x, pa.v, x, gapFactor, pa.gaps);
+  const rb = resample(pb.x, pb.v, x, gapFactor, pb.gaps);
   const diff = ra.map((va, i) => {
     const vb = rb[i];
     return va === null || vb === null ? null : vb - va;
