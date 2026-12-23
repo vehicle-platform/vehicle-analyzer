@@ -9,6 +9,8 @@ export interface InputSource {
   key: string | null;
   label: string;
   note?: string;
+  /** Age limit of a value: the DID's stale_after_ms (also for its republished signal). */
+  staleAfterMs?: number;
 }
 
 /**
@@ -20,10 +22,12 @@ export function resolveInput(defs: Defs, input: string, history: History): Input
   const [kind, name] = input.split('.', 2);
   if (kind === 'did') {
     const k = didKey(name);
-    if ((history.get(k)?.length ?? 0) > 0) return { key: k, label: input };
-    const ps = defs.vehicle.dids.find((d) => d.name === name)?.platformSignal;
-    if (ps && (history.get(ps)?.length ?? 0) > 0) return { key: ps, label: input, note: `via ${ps}` };
-    return { key: k, label: input };
+    const did = defs.vehicle.dids.find((d) => d.name === name);
+    const staleAfterMs = did?.staleAfterMs;
+    if ((history.get(k)?.length ?? 0) > 0) return { key: k, label: input, staleAfterMs };
+    const ps = did?.platformSignal;
+    if (ps && (history.get(ps)?.length ?? 0) > 0) return { key: ps, label: input, note: `via ${ps}`, staleAfterMs };
+    return { key: k, label: input, staleAfterMs };
   }
   return { key: null, label: input, note: kind === 'derived' ? 'derived signal, computed on rt-core' : 'sensor input of rt-core' };
 }
@@ -49,6 +53,8 @@ export interface ConditionState {
   input: InputSource;
   text: string;
   value?: number;
+  /** The value is older than the input's age limit; a stale input does not meet a condition. */
+  stale: boolean;
   /** true / false, or null when the input is not observable or has no value yet. */
   holds: boolean | null;
 }
@@ -72,17 +78,39 @@ export interface WindowState {
   qualified: boolean;
 }
 
-/** Evaluates a window's entry conditions on the captured series at time `now` (seconds). */
-export function evaluateWindow(defs: Defs, w: HealthWindowDef, history: History, now: number): WindowState {
+/** True when the last sample at or before `t` is too old to be used at `until` (seconds). */
+function isStale(input: InputSource, series: SeriesLike | undefined, t: number, until: number): boolean {
+  if (!series || input.staleAfterMs === undefined) return false;
+  let i = lowerBound(series, t);
+  if (i >= series.length || series.timeAt(i) > t) i -= 1;
+  // 1 us of slack: times are float seconds.
+  return i >= 0 && until - series.timeAt(i) > input.staleAfterMs / 1000 + 1e-6;
+}
+
+/**
+ * Evaluates a window's entry conditions on the captured series at time `now` (seconds).
+ * An input older than its stale_after_ms does not meet a condition (derived/cl250_derived.yaml).
+ * `checkStale: false` is for recorded sessions: the server thins their series out, so the
+ * distance between two samples says nothing about the age of the value.
+ */
+export function evaluateWindow(
+  defs: Defs,
+  w: HealthWindowDef,
+  history: History,
+  now: number,
+  { checkStale = true }: { checkStale?: boolean } = {}
+): WindowState {
   const conditions: ConditionState[] = w.conditions.map((c) => {
     const input = resolveInput(defs, c.input, history);
     const series = input.key ? history.get(input.key) : undefined;
     const value = sampleAt(series, now);
+    const stale = checkStale && isStale(input, series, now, now);
     return {
       input,
       text: `${c.input} ${OP_TEXT[c.op]} ${c.value}`,
       value,
-      holds: value === undefined ? null : compare(c.op, value, c.value),
+      stale,
+      holds: value === undefined ? null : !stale && compare(c.op, value, c.value),
     };
   });
 
@@ -102,7 +130,8 @@ export function evaluateWindow(defs: Defs, w: HealthWindowDef, history: History,
     }
     if (n < 2) return { input, maxSpread: s.maxSpread, holds: null };
     const spread = hi - lo;
-    return { input, maxSpread: s.maxSpread, spread, holds: spread <= s.maxSpread };
+    const stale = checkStale && isStale(input, series, now, now);
+    return { input, maxSpread: s.maxSpread, spread, holds: !stale && spread <= s.maxSpread };
   });
 
   const all = [...conditions.map((c) => c.holds), ...stable.map((s) => s.holds)];
@@ -124,9 +153,12 @@ export function evaluateWindow(defs: Defs, w: HealthWindowDef, history: History,
     const sorted = [...times].sort((a, b) => b - a);
     let earliest = now;
     for (const t of sorted) {
+      // The values at `t` must have stayed usable until the next sample (`earliest`).
+      const until = earliest;
       const ok = observable.every(({ c, src }) => {
-        const v = sampleAt(history.get(src.key!), t);
-        return v !== undefined && compare(c.op, v, c.value);
+        const series = history.get(src.key!);
+        const v = sampleAt(series, t);
+        return v !== undefined && compare(c.op, v, c.value) && !(checkStale && isStale(src, series, t, until));
       });
       if (!ok) break;
       earliest = t;

@@ -54,7 +54,13 @@ const WindowPane: React.FC<{ s: WindowState }> = ({ s }) => {
               <ValueText v={c.value} />
             </span>
             <span className="text-right">
-              <HoldText h={c.holds} />
+              {c.stale ? (
+                <span className="text-term-amber" title={`Older than ${c.input.staleAfterMs} ms (stale_after_ms): not met`}>
+                  stale
+                </span>
+              ) : (
+                <HoldText h={c.holds} />
+              )}
             </span>
           </React.Fragment>
         ))}
@@ -82,7 +88,9 @@ const Count: React.FC<{ n: number | undefined }> = ({ n }) => <span className={(
 export const HealthPanel: React.FC<HealthPanelProps> = ({ store }) => {
   const defs = store.defs;
   const now = store.lastTime;
-  const windows = defs.windows.map((w) => evaluateWindow(defs, w, store.history, now));
+  // A recorded session is thinned-out series without any frame: sample ages mean nothing there.
+  const checkStale = store.framesByKey.size > 0;
+  const windows = defs.windows.map((w) => evaluateWindow(defs, w, store.history, now, { checkStale }));
   const e2e = store.pipeline.getE2EStats();
   const heartbeats = store.pipeline
     .catalog('platform')
