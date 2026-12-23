@@ -102,6 +102,12 @@ export class WebSocketStreamClient {
       this.reconnectTimeoutId = null;
     }
     if (this.ws) {
+      // close() is asynchronous: without this, a late close event of the old socket reports
+      // "disconnected" over a newer connection, and frames still in flight are ingested.
+      this.ws.onopen = null;
+      this.ws.onmessage = null;
+      this.ws.onclose = null;
+      this.ws.onerror = null;
       this.ws.close();
       this.ws = null;
     }
