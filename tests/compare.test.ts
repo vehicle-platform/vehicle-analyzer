@@ -133,6 +133,34 @@ describe('distance axis', () => {
     expect(r.diff).toEqual([0, 0, 0, 0, 0]);
     expect(compareSessions(a, b, 'time', 5).diff[4]).toBe(4);
   });
+  // One sample per second: 100 s at 10 km/h, then 60 s at 110 km/h.
+  const cityThenMotorway = (tMs: number[]): SessionChannel => {
+    const km = tMs.map((t) => (Math.min(t, 100_000) * 10 + Math.max(t - 100_000, 0) * 110) / 3_600_000);
+    return ch('A', tMs, km, { distance: { tMs, km } });
+  };
+  const seconds = Array.from({ length: 161 }, (_, i) => i * 1000);
+
+  it('a faster stretch is not a gap', () => {
+    const a = cityThenMotorway(seconds);
+    const r = compareSessions(a, { ...a, sessionId: 'B' }, 'distance', 200);
+    expect(r.a.filter((v) => v === null)).toEqual([]);
+  });
+  it('a hole in the recording is a gap on the distance axis too', () => {
+    // No samples between 120 s and 140 s, at 110 km/h: 0.889 km to 1.5 km.
+    const a = cityThenMotorway(seconds.filter((t) => t <= 120_000 || t >= 140_000));
+    const r = compareSessions(a, { ...a, sessionId: 'B' }, 'distance', 200);
+    const nulls = r.x.filter((_, i) => r.a[i] === null);
+    expect(nulls[0]).toBeGreaterThan(0.888);
+    expect(nulls[nulls.length - 1]).toBeLessThan(1.501);
+    expect(nulls.length).toBeGreaterThan(50);
+  });
+  it('a stop is not a gap', () => {
+    // 60 s standing still at 1 km: only the first of the equal distances is on the axis.
+    const tMs = Array.from({ length: 101 }, (_, i) => i * 1000);
+    const km = tMs.map((t) => (t <= 20_000 ? t : t <= 80_000 ? 20_000 : t - 60_000) / 20_000);
+    const a = ch('A', tMs, km, { distance: { tMs, km } });
+    expect(compareSessions(a, { ...a, sessionId: 'B' }, 'distance', 101).a).not.toContain(null);
+  });
   it('stationary samples (same distance) do not break the axis', () => {
     const a = ch('A', [0, 1000, 2000, 3000], [5, 6, 7, 8], { distance: { tMs: [0, 1000, 2000, 3000], km: [0, 0, 1, 2] } });
     const r = compareSessions(a, { ...a, sessionId: 'B' }, 'distance', 3);
