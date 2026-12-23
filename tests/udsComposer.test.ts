@@ -86,6 +86,22 @@ describe('UdsMonitor', () => {
     expect(m.getTransactions()[1].status).toBe('no_response');
   });
 
+  it('starts the answer timeout again on NRC 0x78 and keeps the late answer', () => {
+    const m = new UdsMonitor(DEFS);
+    const pending = [0x03, 0x7f, 0x22, 0x78, 0xaa, 0xaa, 0xaa, 0xaa];
+    m.process(frame(REQ, [0x03, 0x22, 0xf4, 0x0d, 0xaa, 0xaa, 0xaa, 0xaa], 0));
+    m.process(frame(RSP, pending, 1.5));
+    m.process(frame(RSP, pending, 3));
+    m.process(frame(RSP, [0x04, 0x62, 0xf4, 0x0d, 0x32, 0xaa, 0xaa, 0xaa], 4.5));
+    expect(m.getTransactions()[0].status).toBe('positive');
+    expect(m.getDids().map((d) => d.did)).toEqual([0xf40d]);
+    // without an answer after the last 0x78 the request still times out
+    m.process(frame(REQ, [0x03, 0x22, 0xf4, 0x0d, 0xaa, 0xaa, 0xaa, 0xaa], 10));
+    m.process(frame(RSP, pending, 11));
+    m.process(frame(REQ, [0x03, 0x22, 0xf4, 0x0d, 0xaa, 0xaa, 0xaa, 0xaa], 14));
+    expect(m.getTransactions()[1].status).toBe('no_response');
+  });
+
   it('formats DTCs as SAE J2012 text', () => {
     expect(formatDtc(0x011500)).toBe('P0115-00');
     expect(formatDtc(0xc00188)).toBe('U0001-88');

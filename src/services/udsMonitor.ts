@@ -25,6 +25,8 @@ export type TransactionStatus = 'pending' | 'positive' | 'negative' | 'no_respon
 export interface UdsTransaction {
   seq: number;
   tStart: number;
+  /** The answer timeout counts from here: the request, then every NRC 0x78 and response frame. */
+  tWait: number;
   tEnd?: number;
   sid: number;
   request: number[];
@@ -132,6 +134,7 @@ export class UdsMonitor {
       this.transactions.push({
         seq: ++this.seq,
         tStart: t,
+        tWait: t,
         sid: pci === 'SF' ? frame.data[1] : frame.data[2],
         request: [],
         frames: [record],
@@ -141,7 +144,10 @@ export class UdsMonitor {
       });
       if (this.transactions.length > MAX_TRANSACTIONS) this.transactions.shift();
     } else {
-      this.currentPending()?.frames.push(record);
+      const pending = this.currentPending();
+      pending?.frames.push(record);
+      // The ECU is answering: a long multi-frame answer is not a missing one.
+      if (pending && dir === 'resp') pending.tWait = t;
     }
 
     let r = this.reassemblers.get(frame.id);
@@ -201,7 +207,7 @@ export class UdsMonitor {
     if (isNeg) {
       const nrc = payload[2];
       if (nrc === 0x78) {
-        // responsePending: the answer is still to come.
+        // responsePending: the answer is still to come and the timeout starts again (tWait above).
         if (tx) tx.summary += ' · response pending (NRC 0x78)';
         return;
       }
@@ -334,12 +340,12 @@ export class UdsMonitor {
     return hexBytes(p);
   }
 
-  /** Requests without an answer after response_timeout_max_ms become no_response. */
+  /** Requests without any answer frame for response_timeout_max_ms become no_response. */
   private expire(t: number) {
     const limit = this.defs.vehicle.timing.responseTimeoutMaxMs / 1000;
     for (let i = this.transactions.length - 1; i >= 0 && i >= this.transactions.length - 20; i--) {
       const tx = this.transactions[i];
-      if (tx.status === 'pending' && tx.request.length > 0 && t - tx.tStart > limit) {
+      if (tx.status === 'pending' && tx.request.length > 0 && t - tx.tWait > limit) {
         tx.status = 'no_response';
         tx.tEnd = t;
         tx.summary = `${this.describeRequest(tx.request)} → no answer`;
