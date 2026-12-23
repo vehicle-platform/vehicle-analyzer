@@ -50,7 +50,7 @@ A real capture stays on the user's machine and is never committed (D-033). Test 
 
 ## Quick start
 
-Requires Node.js 18+.
+Requires Node.js 20.19+ (22.13+ on the 22 line); `npm run mutation` needs 22+.
 
 ```bash
 git submodule update --init      # external/vehicle-defs at the pinned tag
@@ -61,7 +61,7 @@ npm run build
 npm run tauri dev                # desktop shell (Tauri 2; rustup + system webkit libs)
 ```
 
-The desktop shell (`src-tauri/`) runs the same build in a Tauri 2 window with a strict CSP and no native commands yet; the listen-only CAN HAL follows with its refusal tests (D-081 item 2). Bundles come from CI once the HAL lands.
+The desktop shell (`src-tauri/`) runs the same build in a Tauri 2 window with a strict CSP and two native commands, `hal_open` and `hal_close`. They reach the listen-only CAN HAL (`src-tauri/hal`, D-081 item 2): SLCAN adapters, and SocketCAN/candleLight on Linux. The HAL refuses an interface it cannot open listen-only and has no transmit path. The `Desktop bundles` workflow builds unsigned installers for macOS, Linux and Windows on a published release or a manual run.
 
 To move to a newer defs tag: `git -C external/vehicle-defs fetch --tags && git -C external/vehicle-defs checkout vX.Y.Z`, run the tests, commit the submodule pointer and record the combination in `vehicle-workspace/manifest.yaml`.
 
