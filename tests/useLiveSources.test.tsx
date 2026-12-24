@@ -173,7 +173,7 @@ describe('useLiveSources', () => {
       result.current.startLiveSource('webserial');
     });
     expect(mocks.webSerialCtor).toHaveBeenCalledWith('platform');
-    expect(mocks.webSerialConnect).toHaveBeenCalledWith(115200, result.current.ingest);
+    expect(mocks.webSerialConnect).toHaveBeenCalledWith(115200, result.current.ingest, expect.any(Function));
 
     act(() => {
       result.current.stopLiveSources();
@@ -189,6 +189,27 @@ describe('useLiveSources', () => {
       expect(result.current.sourceError).toBe('USB CAN: port busy');
       expect(result.current.isRunning).toBe(false);
     });
+  });
+
+  it('stops and says so when the running USB adapter is unplugged, but not for one already stopped', () => {
+    const { result } = renderHook(() => useLiveSources(createStore()));
+    const lose = (call: number) =>
+      act(() => (mocks.webSerialConnect.mock.calls[call][2] as (err: Error) => void)(new Error('the adapter was disconnected')));
+
+    act(() => result.current.startLiveSource('webserial'));
+    expect(result.current.isRunning).toBe(true);
+    lose(0);
+    expect(result.current.sourceError).toBe('USB CAN: the adapter was disconnected');
+    expect(result.current.isRunning).toBe(false);
+
+    act(() => {
+      result.current.startLiveSource('webserial');
+      result.current.setIsRunning(true);
+    });
+    act(() => result.current.stopLiveSources());
+    lose(1);
+    expect(result.current.sourceError).toBeNull();
+    expect(result.current.isRunning).toBe(true);
   });
 
   it('connects and disconnects Desktop CAN adapter and surfaces refusals', async () => {
