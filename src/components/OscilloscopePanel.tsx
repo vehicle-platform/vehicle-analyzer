@@ -8,6 +8,8 @@ import {
   MathOp,
   MATH_OP_LABEL,
   computeMathChannel,
+  mathChannelLabel,
+  parseMathScale,
   exportOscilloscopeCsv,
   captureBrandedSnapshot,
   CsvExportChannel,
@@ -360,12 +362,12 @@ export const OscilloscopePanel: React.FC<OscilloscopePanelProps> = ({ store }) =
   };
 
   const addMath = () => {
-    const scale = Number(draft.scale);
-    if (!Number.isFinite(scale) || !draft.a) return;
+    const scale = parseMathScale(draft.scale);
+    if (scale === null || !draft.a) return;
     const id = `math_${Date.now()}`;
     const la = channelByKey.get(draft.a)?.label ?? draft.a;
     const lb = channelByKey.get(draft.b)?.label ?? draft.b;
-    const label = MATH_OP_LABEL[draft.op].replace('A', la).replace('B', lb) + (scale !== 1 ? ` ×${scale}` : '');
+    const label = mathChannelLabel(draft.op, la, lb, scale);
     setMathChannels((prev) => [
       ...prev,
       // The colour comes from the theme palette by slot when drawn; the field stays empty.
@@ -480,7 +482,12 @@ export const OscilloscopePanel: React.FC<OscilloscopePanelProps> = ({ store }) =
           <TermInput aria-label="Scale" value={draft.scale} onChange={(e) => setDraft({ ...draft, scale: e.target.value })} className="w-[7ch] min-w-0" />
           <span className="text-term-dim">unit</span>
           <TermInput aria-label="Unit" value={draft.unit} onChange={(e) => setDraft({ ...draft, unit: e.target.value })} className="w-[9ch] min-w-0" />
-          <TermButton boxed onClick={addMath}>
+          <TermButton
+            boxed
+            onClick={addMath}
+            disabled={parseMathScale(draft.scale) === null}
+            title={parseMathScale(draft.scale) === null ? 'The scale must be a number' : undefined}
+          >
             add math channel
           </TermButton>
           <span className="italic text-term-dim">Analysis only, not a platform signal (derived signals live in vehicle-defs).</span>
