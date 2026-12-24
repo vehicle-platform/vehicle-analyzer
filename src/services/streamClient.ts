@@ -1,5 +1,6 @@
 import { CanFrame, BusStats } from '../types/can';
-import { BatchDtoSchema, CanFrameDtoSchema, EnvelopeSchema, HeartbeatDtoSchema, StatsDtoSchema, type CanFrameDto } from './schemas/stream';
+import type { LiveSignal } from './liveSignals';
+import { BatchDtoSchema, CanFrameDtoSchema, EnvelopeSchema, HeartbeatDtoSchema, SignalDtoSchema, StatsDtoSchema, type CanFrameDto } from './schemas/stream';
 
 export type StreamStatus = 'connected' | 'connecting' | 'disconnected' | 'error' | 'rejected';
 
@@ -17,6 +18,7 @@ export interface WebSocketStreamOptions {
   /** VEHICLE_API_TOKEN, sent in the first (hello) message, never in the URL. */
   token: string;
   onFrame: (frame: CanFrame) => void;
+  onSignal?: (signal: LiveSignal) => void;
   onStats?: (stats: Partial<BusStats>) => void;
   onHeartbeat?: (heartbeat: StreamHeartbeat) => void;
   onStatusChange?: (status: StreamStatus) => void;
@@ -120,6 +122,7 @@ export class WebSocketStreamClient {
     const parsed = parseStreamMessage(msg);
     this.rejectedCount += parsed.rejected;
     parsed.frames.forEach((f) => this.options.onFrame(f));
+    parsed.signals.forEach((s) => this.options.onSignal?.(s));
     if (parsed.stats && this.options.onStats) this.options.onStats(parsed.stats);
     if (parsed.heartbeat && this.options.onHeartbeat) this.options.onHeartbeat(parsed.heartbeat);
   }
@@ -179,6 +182,8 @@ function statsFromDto(raw: unknown): Partial<BusStats> | undefined {
 
 export interface ParsedStreamMessage {
   frames: CanFrame[];
+  /** Plottable, valid decoded signals of batches without frames. */
+  signals: LiveSignal[];
   stats?: Partial<BusStats>;
   heartbeat?: StreamHeartbeat;
   /** Frames or messages that failed validation and were dropped. */
@@ -191,7 +196,7 @@ export interface ParsedStreamMessage {
  * or CanFrameDto is accepted too. Unknown or malformed content yields nothing (and is counted).
  */
 export function parseStreamMessage(msg: unknown): ParsedStreamMessage {
-  const result: ParsedStreamMessage = { frames: [], rejected: 0 };
+  const result: ParsedStreamMessage = { frames: [], signals: [], rejected: 0 };
   if (!msg || typeof msg !== 'object') {
     result.rejected++;
     return result;
@@ -203,13 +208,28 @@ export function parseStreamMessage(msg: unknown): ParsedStreamMessage {
     else result.rejected++;
   };
 
+  const addSignal = (raw: unknown, device: string | null) => {
+    const parsed = SignalDtoSchema.safeParse(raw);
+    if (!parsed.success) {
+      result.rejected++;
+      return;
+    }
+    const { name, value, unit, timestamp_us, is_valid } = parsed.data;
+    // An invalid value is not a measurement: it leaves a gap instead of a point.
+    if (typeof value !== 'number' || is_valid === false) return;
+    result.signals.push({ name, value, unit: unit ?? '', time: timestamp_us / 1e6, device });
+  };
+
   const handleBatch = (raw: unknown) => {
     const batch = BatchDtoSchema.safeParse(raw);
     if (!batch.success) {
       result.rejected++;
       return;
     }
-    for (const f of batch.data.frames ?? []) addFrame(f);
+    const frames = batch.data.frames ?? [];
+    for (const f of frames) addFrame(f);
+    // With frames, the signals are the server's decoding of them: they are decoded here already.
+    if (frames.length === 0) for (const s of batch.data.signals ?? []) addSignal(s, batch.data.device_id ?? null);
     if (batch.data.stats) result.stats = statsFromDto(batch.data.stats);
   };
 
@@ -230,7 +250,7 @@ export function parseStreamMessage(msg: unknown): ParsedStreamMessage {
     return result;
   }
 
-  if ('frames' in msg && Array.isArray(msg.frames)) {
+  if (('frames' in msg && Array.isArray(msg.frames)) || ('signals' in msg && Array.isArray(msg.signals))) {
     handleBatch(msg);
     return result;
   }
