@@ -9,27 +9,43 @@ const MAX_DLC = 64;
  * Parses Vector ASCII (.asc) file format into CanFrame array
  * Standard Vector format:
  *   0.000000 1  0x020           Rx   d 8 10 20 30 40 50 60 70 80
+ * The `base hex|dec  timestamps absolute|relative` header line sets the number base of
+ * identifiers and data bytes, and whether a time counts from the previous event. Without it the
+ * file is read as hex with absolute times.
  */
 export function parseVectorAsc(ascText: string): CanFrame[] {
   const lines = ascText.split('\n');
   const frames: CanFrame[] = [];
 
   // timestamp channel id Rx/Tx d dlc data...  (data optional for DLC 0)
-  const ascRegex = /^\s*([0-9.]+)\s+(\d+)\s+((?:0x)?[0-9a-fA-F]+x?)\s+(Rx|Tx)\s+d\s+(\d+)((?:\s+[0-9a-fA-F]{2})*)/;
+  const hexRegex = /^\s*([0-9.]+)\s+(\d+)\s+((?:0x)?[0-9a-fA-F]+x?)\s+(Rx|Tx)\s+d\s+(\d+)((?:\s+[0-9a-fA-F]{2})*)/;
+  const decRegex = /^\s*([0-9.]+)\s+(\d+)\s+(\d+x?)\s+(Rx|Tx)\s+d\s+(\d+)((?:\s+\d{1,3}\b)*)/;
+  let radix = 16;
+  let relative = false;
+  let relativeTime = 0;
 
   for (const rawLine of lines) {
     const line = rawLine.trim();
-    if (!line || line.startsWith('//') || line.startsWith('date') || line.startsWith('base')) {
+    if (!line || line.startsWith('//') || line.startsWith('date')) continue;
+    if (/^base\s/i.test(line)) {
+      radix = /^base\s+dec\b/i.test(line) ? 10 : 16;
+      relative = /\btimestamps\s+relative\b/i.test(line);
       continue;
     }
 
-    const match = line.match(ascRegex);
+    if (relative) {
+      // Every event moves the time on, also the ones that are not data frames.
+      const step = /^(\d+(?:\.\d+)?)\s/.exec(line);
+      if (step) relativeTime += parseFloat(step[1]);
+    }
+
+    const match = line.match(radix === 10 ? decRegex : hexRegex);
     if (match) {
-      const timestamp = parseFloat(match[1]);
+      const timestamp = relative ? relativeTime : parseFloat(match[1]);
       const rawId = match[3].toLowerCase();
       const isExtended = rawId.endsWith('x');
       const cleanIdStr = (isExtended ? rawId.slice(0, -1) : rawId).replace(/^0x/, '');
-      const id = parseInt(cleanIdStr, 16);
+      const id = parseInt(cleanIdStr, radix);
       const dlc = parseInt(match[5], 10);
       // Reject NaN/oversized fields instead of letting junk keys reach the capture maps.
       if (!Number.isFinite(timestamp) || !Number.isFinite(id) || !Number.isFinite(dlc) || dlc > MAX_DLC) continue;
@@ -37,8 +53,8 @@ export function parseVectorAsc(ascText: string): CanFrame[] {
         .trim()
         .split(/\s+/)
         .filter((hex) => hex.length > 0)
-        .map((hex) => parseInt(hex, 16))
-        .filter((byte) => Number.isFinite(byte))
+        .map((text) => parseInt(text, radix))
+        .filter((byte) => byte >= 0 && byte <= 0xff)
         .slice(0, dlc);
       const bus = ascChannelToBus(parseInt(match[2], 10));
 
