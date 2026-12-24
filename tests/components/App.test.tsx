@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { App } from '@/App';
 import { KeyBar, TermButton, ThemeContext, Toolbar } from '@/ui';
 import { readLayout } from '@/ui/layout';
@@ -125,6 +125,30 @@ describe('App and MainWorkspace wiring', () => {
 
     fireEvent.click(screen.getByRole('radio', { name: /Virtual bus/ }));
     expect(screen.getByRole('radio', { name: /Virtual bus/ }).getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('drops the data of the previous source when a live source starts', () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      'WebSocket',
+      class {
+        close = vi.fn();
+        send = vi.fn();
+      }
+    );
+    try {
+      render(<App />);
+      const total = () => Number(/([\d.,]+)\s*total/.exec(document.body.textContent ?? '')?.[1].replace(/\D/g, ''));
+      act(() => void vi.advanceTimersByTime(3000));
+      fireEvent.click(screen.getByRole('radio', { name: /Log replay/ }));
+      expect(total()).toBeGreaterThan(100); // the capture stays until a log is loaded
+      fireEvent.click(screen.getByRole('radio', { name: /WS live/ }));
+      expect(total()).toBe(0);
+      fireEvent.keyDown(window, { key: 't' });
+      expect(document.body.textContent).not.toContain('VehicleEngine');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('exports UI primitives through the barrel index', () => {
