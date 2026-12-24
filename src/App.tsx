@@ -63,6 +63,11 @@ export function App() {
     };
   }, [pauseRef, setRunning, setIsReplaying]);
 
+  const handleClear = () => {
+    store.clear();
+    rxCounterRef.current = 0;
+  };
+
   const handleSourceChange = (s: TelemetrySource) => {
     stopLiveSources();
     setIsReplaying(false);
@@ -72,13 +77,11 @@ export function App() {
       setActiveTab(s === 'local_file' ? 'sync' : 'session');
       return;
     }
+    // Every source has its own clock and nodes: values of the previous one must not stay on screen.
+    handleClear();
+    store.resetRecordedMeta();
     setIsRunning(true);
     live.startLiveSource(s);
-  };
-
-  const handleClear = () => {
-    store.clear();
-    rxCounterRef.current = 0;
   };
 
   const openRecordedSession = (sessionId: string) => {
