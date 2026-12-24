@@ -61,6 +61,7 @@ export class WebSerialCanAdapter {
   private reader: ReadableStreamDefaultReader<string> | null = null;
   private isReading: boolean = false;
   private onFrameCallback: ((frame: CanFrame) => void) | null = null;
+  private onLostCallback: ((err: Error) => void) | null = null;
   private scanner = new SlcanScanner();
   private readableStreamClosed: Promise<void> | null = null;
   private replyWaiter: ((reply: Reply) => void) | null = null;
@@ -81,24 +82,31 @@ export class WebSerialCanAdapter {
 
   public async connect(
     baudRate: number = 115200,
-    onFrame: (frame: CanFrame) => void
+    onFrame: (frame: CanFrame) => void,
+    onLost?: (err: Error) => void
   ): Promise<boolean> {
     if (!this.isSupported()) {
       throw new Error('WebSerial API is not supported in this browser. Please use Chrome, Edge, or Brave.');
     }
     const serial = (navigator as Navigator & { serial: { requestPort(): Promise<SlcanPort> } }).serial;
     const port: SlcanPort = await serial.requestPort();
-    return this.openPort(port, baudRate, onFrame);
+    return this.openPort(port, baudRate, onFrame, onLost);
   }
 
-  /** Opens an already chosen port; `connect` is this after the browser's port prompt. */
+  /**
+   * Opens an already chosen port; `connect` is this after the browser's port prompt.
+   * `onLost` is called once when a running adapter goes away on its own (unplugged), never
+   * after `disconnect` and never for a failed open, which rejects instead.
+   */
   public async openPort(
     port: SlcanPort,
     baudRate: number,
-    onFrame: (frame: CanFrame) => void
+    onFrame: (frame: CanFrame) => void,
+    onLost?: (err: Error) => void
   ): Promise<boolean> {
     try {
       this.onFrameCallback = onFrame;
+      this.onLostCallback = onLost ?? null;
       this.port = port;
       await this.port.open({ baudRate });
       void this.readLoop();
@@ -173,8 +181,9 @@ export class WebSerialCanAdapter {
         this.readableStreamClosed = null;
       }
       if (this.port) {
-        await this.port.close();
+        const port = this.port;
         this.port = null;
+        await port.close();
       }
     } catch (err) {
       console.warn('Error during serial port disconnect:', err);
@@ -184,7 +193,8 @@ export class WebSerialCanAdapter {
   private async readLoop() {
     if (!this.port?.readable) return;
     const textDecoder = new TextDecoderStream();
-    this.readableStreamClosed = this.port.readable.pipeTo(textDecoder.writable);
+    // An unplugged device fails the pipe too; the reader below sees the same error.
+    this.readableStreamClosed = this.port.readable.pipeTo(textDecoder.writable).catch(() => undefined);
     const reader = textDecoder.readable.getReader();
     this.reader = reader;
 
@@ -202,6 +212,12 @@ export class WebSerialCanAdapter {
       if (this.isReading) console.error('Serial read error:', err);
     } finally {
       reader.releaseLock();
+      this.reader = null; // a released reader can no longer be cancelled by disconnect()
+    }
+    if (this.isReading) {
+      // Not our disconnect(): the device went away. Close the port, then tell the user.
+      await this.disconnect();
+      this.onLostCallback?.(new Error('the adapter was disconnected'));
     }
   }
 

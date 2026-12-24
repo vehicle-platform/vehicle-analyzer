@@ -103,10 +103,16 @@ export function useLiveSources(store: CaptureStore) {
       } else if (s === 'webserial') {
         const adapter = new WebSerialCanAdapter(usbRole);
         webSerialRef.current = adapter;
-        adapter.connect(115200, ingest).catch((err: Error) => {
+        const failed = (err: Error) => {
           setSourceError(`USB CAN: ${err.message}`);
           setIsRunning(false);
-        });
+        };
+        const lost = (err: Error) => {
+          if (webSerialRef.current !== adapter) return; // another source is running by now
+          webSerialRef.current = null;
+          failed(err);
+        };
+        adapter.connect(115200, ingest, lost).catch(failed);
       } else if (s === 'desktop') {
         const adapter = new DesktopCanAdapter();
         desktopRef.current = adapter;

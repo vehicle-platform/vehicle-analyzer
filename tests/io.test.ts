@@ -36,11 +36,13 @@ function fakePort(reply: (cmd: string) => string | null) {
   const written: string[] = [];
   let rx!: ReadableStreamDefaultController<Uint8Array>;
   let cancelled = false;
-  const port: SlcanPort & { written: string[]; emit(s: string): void } = {
+  const port: SlcanPort & { written: string[]; closed: boolean; emit(s: string): void; unplug(): void } = {
     written,
+    closed: false,
+    unplug: () => { cancelled = true; rx.error(new Error('The device has been lost.')); },
     emit: (s) => { if (!cancelled) rx.enqueue(enc.encode(s)); },
     open: async () => undefined,
-    close: async () => undefined,
+    close: async () => { port.closed = true; },
     readable: new ReadableStream<Uint8Array>({ start: (c) => { rx = c; }, cancel: () => { cancelled = true; } }),
     writable: new WritableStream<Uint8Array>({
       write: (chunk) => {
@@ -89,6 +91,41 @@ describe('SLCAN listen-only open (invariant 1, E-25 (2))', () => {
     const adapter = new WebSerialCanAdapter('vehicle', 50);
     await expect(adapter.openPort(port, 115200, () => undefined)).rejects.toThrow(/did not confirm listen-only/);
     expect(adapter.isConnected()).toBe(false);
+  });
+
+  it('reports an adapter that is unplugged while it runs, once, and closes the port', async () => {
+    const port = fakePort(() => '\r');
+    const lost: string[] = [];
+    const adapter = new WebSerialCanAdapter('vehicle', 200);
+    await adapter.openPort(port, 115200, () => undefined, (err) => lost.push(err.message));
+    port.unplug();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(lost).toEqual(['the adapter was disconnected']);
+    expect(adapter.isConnected()).toBe(false);
+    expect(port.closed).toBe(true);
+    await adapter.disconnect();
+    expect(lost).toHaveLength(1);
+  });
+
+  it('does not report a loss when the user disconnects', async () => {
+    const port = fakePort(() => '\r');
+    const lost: string[] = [];
+    const adapter = new WebSerialCanAdapter('vehicle', 200);
+    await adapter.openPort(port, 115200, () => undefined, (err) => lost.push(err.message));
+    await adapter.disconnect();
+    expect(lost).toEqual([]);
+    expect(port.closed).toBe(true);
+  });
+
+  it('closes the port when the adapter is unplugged during the open sequence', async () => {
+    const port = fakePort((c) => (c === 'C' ? '\r' : null));
+    const lost: string[] = [];
+    const adapter = new WebSerialCanAdapter('vehicle', 50);
+    const opened = adapter.openPort(port, 115200, () => undefined, (err) => lost.push(err.message));
+    setTimeout(() => port.unplug(), 10);
+    await expect(opened).rejects.toThrow(/S6/);
+    expect(port.closed).toBe(true);
+    expect(lost).toEqual([]);
   });
 
   it('refuses a silent port and a refused bit rate', async () => {
