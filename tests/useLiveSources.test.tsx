@@ -286,4 +286,31 @@ describe('useLiveSources', () => {
     expect(mocks.virtualStart).not.toHaveBeenCalled();
     expect(mocks.virtualStop).not.toHaveBeenCalled();
   });
+
+  it('reconnects the running stream once after its address or token was edited', () => {
+    const { result } = renderHook(() => useLiveSources(createStore()));
+    act(() => result.current.applyWsSettings());
+    expect(mocks.wsCtor).not.toHaveBeenCalled(); // another source is running
+
+    act(() => result.current.setSource('websocket'));
+    act(() => result.current.startLiveSource('websocket'));
+    act(() => result.current.applyWsSettings());
+    expect(mocks.wsCtor).toHaveBeenCalledTimes(1); // nothing was edited
+
+    act(() => {
+      result.current.setWsUrl('wss://bike.example/ws/live');
+      result.current.handleTokenChange('tok-new');
+    });
+    expect(mocks.wsCtor).toHaveBeenCalledTimes(1); // the edit is not finished
+    act(() => result.current.applyWsSettings());
+    act(() => result.current.applyWsSettings());
+    expect(mocks.wsDisconnect).toHaveBeenCalledTimes(1);
+    expect(mocks.wsCtor).toHaveBeenCalledTimes(2);
+    expect(mocks.wsCtor.mock.calls[1][0]).toMatchObject({ url: 'wss://bike.example/ws/live', token: 'tok-new' });
+
+    act(() => result.current.setRunning(false));
+    act(() => result.current.handleTokenChange('tok-paused'));
+    act(() => result.current.applyWsSettings());
+    expect(mocks.wsCtor).toHaveBeenCalledTimes(2); // paused: used at the next start
+  });
 });
