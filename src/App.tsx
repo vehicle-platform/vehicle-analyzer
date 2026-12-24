@@ -150,6 +150,7 @@ export function App() {
           onWsUrlChange={live.setWsUrl}
           wsToken={live.wsToken}
           onWsTokenChange={live.handleTokenChange}
+          onWsSettingsDone={live.applyWsSettings}
           wsSource={live.wsSource}
           wsStatus={live.wsStatus}
           defsRef={DEFS.ref}

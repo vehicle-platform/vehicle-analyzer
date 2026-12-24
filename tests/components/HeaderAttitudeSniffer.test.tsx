@@ -30,6 +30,7 @@ describe('Header', () => {
     onWsUrlChange: vi.fn(),
     wsToken: '',
     onWsTokenChange: vi.fn(),
+    onWsSettingsDone: vi.fn(),
     wsSource: 'mock',
     wsStatus: 'connected' as const,
     defsRef: 'v0.33.0',
@@ -78,6 +79,15 @@ describe('Header', () => {
     expect(props.onWsUrlChange).toHaveBeenCalledWith('wss://example.com/ws');
     fireEvent.change(screen.getByLabelText('vehicle-server API token'), { target: { value: 'sec' } });
     expect(props.onWsTokenChange).toHaveBeenCalledWith('sec');
+    // Finished on Enter or when the focus leaves both fields, not between them or per keystroke.
+    const urlField = screen.getByLabelText('WebSocket URL');
+    const tokenField = screen.getByLabelText('vehicle-server API token');
+    fireEvent.blur(urlField, { relatedTarget: tokenField });
+    expect(props.onWsSettingsDone).not.toHaveBeenCalled();
+    fireEvent.blur(tokenField, { relatedTarget: null });
+    expect(props.onWsSettingsDone).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(urlField, { key: 'Enter' });
+    expect(props.onWsSettingsDone).toHaveBeenCalledTimes(2);
 
     // WebSerial mode
     rerender(<Header {...props} source="webserial" />);
