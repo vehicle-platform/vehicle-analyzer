@@ -71,6 +71,18 @@ describe('RideHistoryPanel states', () => {
 });
 
 describe('RideHistoryPanel loaded state', () => {
+  it('ignores the refresh hotkey while a request runs', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse(response));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<RideHistoryPanel {...props()} />);
+    fireEvent.click(screen.getByRole('button', { name: /Refresh/ }));
+    fireEvent.keyDown(window, { key: 'r' });
+    await screen.findByText('5 rides · 1 skipped.');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(window, { key: 'r' });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  });
+
   it('builds the column picker from the response and defaults to the first column', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(response)));
     render(<RideHistoryPanel {...props()} />);
