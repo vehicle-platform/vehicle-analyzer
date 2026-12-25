@@ -202,4 +202,23 @@ describe('SessionPanel report', () => {
     render(panel('ride-9'));
     expect(await screen.findByText('from history')).toBeTruthy();
   });
+
+  it('stops saying that the report loads after the request failed', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request) =>
+        String(input).endsWith('/report') ? new Response('{}', { status: 500 }) : jsonResponse({})
+      )
+    );
+    render(panel('ride-1'));
+    expect(screen.getAllByText('Loading report...')).toHaveLength(2);
+    expect(await screen.findByText(/Server error \(500\)/)).toBeTruthy();
+    expect(screen.queryByText('Loading report...')).toBeNull();
+  });
+
+  it('selects the first row with the first j', async () => {
+    await loadRows();
+    fireEvent.keyDown(window, { key: 'j' });
+    expect(screen.getByRole('button', { name: /ride-3/ }).getAttribute('aria-current')).toBe('true');
+  });
 });

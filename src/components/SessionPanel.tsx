@@ -138,7 +138,8 @@ export const SessionPanel: React.FC<SessionPanelProps> = ({ token, onTokenChange
   const move = (delta: number) => {
     if (visible.length === 0) return;
     const i = visible.findIndex((s) => s.session_id === selected);
-    const next = visible[Math.max(0, Math.min(visible.length - 1, (i < 0 ? 0 : i) + delta))];
+    // Nothing selected (or filtered out): the first key press lands on the first row.
+    const next = visible[i < 0 ? 0 : Math.max(0, Math.min(visible.length - 1, i + delta))];
     select(next.session_id);
   };
   useHotkeys({ j: () => move(1), k: () => move(-1), r: () => void refresh() });
@@ -284,7 +285,7 @@ export const SessionPanel: React.FC<SessionPanelProps> = ({ token, onTokenChange
               <ListHead>ride summary</ListHead>
               <RideSummary serverUrl={serverUrl} sessionId={selected} state={rideSummary.state} onRetry={rideSummary.retry} />
               <ListHead>health windows</ListHead>
-              <HealthWindows serverUrl={serverUrl} sessionId={selected} report={report} summary={rideSummary.state} sessionEndMs={sessionEndMs} />
+              <HealthWindows serverUrl={serverUrl} sessionId={selected} report={report} reportLoading={reportKey !== null && currentReport === null} summary={rideSummary.state} sessionEndMs={sessionEndMs} />
             </>
           ) : (
             <Empty>Select a session.</Empty>
