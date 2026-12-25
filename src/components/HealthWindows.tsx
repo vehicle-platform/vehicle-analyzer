@@ -13,6 +13,8 @@ interface HealthWindowsProps {
   sessionId: string | null;
   /** The report view E already fetched; no second report request. */
   report: unknown;
+  /** False once the report request ended (or none runs); a null report then means there is none. */
+  reportLoading?: boolean;
   /** The ride-summary fetch state, owned by the parent so /summary is requested once per session. */
   summary: SummaryState;
   /** Last replay sample of this session in ms on the `/series` t0 axis, when E has it. */
@@ -84,7 +86,7 @@ const InstanceTable: React.FC<{ windowKey: string; entry: HealthWindowInstances 
 };
 
 /** D-079 health-window instances from the report, rendered verbatim; nothing is re-computed. */
-export const HealthWindows: React.FC<HealthWindowsProps> = ({ serverUrl, sessionId, report, summary: summaryState, sessionEndMs }) => {
+export const HealthWindows: React.FC<HealthWindowsProps> = ({ serverUrl, sessionId, report, reportLoading = true, summary: summaryState, sessionEndMs }) => {
   const parsed = useMemo(() => parseHealthWindows(report, DEFS), [report]);
   const summary = summaryState.kind === 'loaded' && summaryState.summary.sessionId === sessionId ? summaryState.summary : null;
   const summaryNote = summaryNoteOf(summaryState, summary !== null, serverUrl.trim() !== '' && sessionId !== null);
@@ -92,7 +94,7 @@ export const HealthWindows: React.FC<HealthWindowsProps> = ({ serverUrl, session
   if (report === null) {
     return (
       <div className="px-[14px] py-2">
-        <Note className="py-1">Loading report...</Note>
+        <Note className="py-1">{reportLoading ? 'Loading report...' : 'No report.'}</Note>
       </div>
     );
   }

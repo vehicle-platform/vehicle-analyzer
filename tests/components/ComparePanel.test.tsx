@@ -357,3 +357,31 @@ describe('ComparePanel tracks overlay', () => {
     expect(fillRect).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('ComparePanel labels', () => {
+  it('keeps the names of the loaded sessions when the selection changes without a new Compare', async () => {
+    const did = DEFS.vehicle.dids[0];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request) => {
+        const url = String(input);
+        if (url.endsWith('/sessions')) return jsonResponse(['ride-1', 'ride-2', 'ride-3'].map((session_id) => ({ session_id })));
+        if (url.includes('/series')) {
+          return jsonResponse({ session_id: 's', max_points: 2000, series: [{ name: `did.${did.name}`, kind: 'did', unit: did.unit, t_ms: [0, 1000], v: [1, 2] }] });
+        }
+        return jsonResponse({});
+      })
+    );
+    render(<ComparePanel token="" onTokenChange={vi.fn()} serverUrl="http://localhost:8000" onServerUrlChange={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: /Refresh/ }));
+    await screen.findByText('3 sessions on the server.');
+    fireEvent.change(screen.getByLabelText('Session A'), { target: { value: 'ride-1' } });
+    fireEvent.change(screen.getByLabelText('Session B'), { target: { value: 'ride-2' } });
+    fireEvent.click(screen.getByRole('button', { name: /Compare/ }));
+    expect(await screen.findByText('A ride-1')).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Session A'), { target: { value: 'ride-3' } });
+    expect(screen.getByText('A ride-1')).toBeTruthy();
+    expect(screen.queryByText('A ride-3')).toBeNull();
+  });
+});
