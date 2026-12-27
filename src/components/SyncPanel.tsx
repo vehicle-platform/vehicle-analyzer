@@ -40,8 +40,15 @@ export const SyncPanel: React.FC<SyncPanelProps> = ({ store, source, onLogLoaded
   const logJob = useRef<LogIngestJob | null>(null);
   const importSeq = useRef<number>(0);
 
-  // Leaving the view drops a running import; nothing reached the store yet.
-  useEffect(() => () => logJob.current?.cancel(), []);
+  // Leaving the view drops a running import, also one whose file is still being read (no worker
+  // job yet); nothing reached the store yet.
+  useEffect(
+    () => () => {
+      importSeq.current += 1;
+      logJob.current?.cancel();
+    },
+    []
+  );
 
   const selectedMsg: DbcMessageDef | undefined = selection.kind === 'msg' ? catalog.find((m) => m.id === selection.id) : undefined;
   const importPct =
@@ -49,8 +56,9 @@ export const SyncPanel: React.FC<SyncPanelProps> = ({ store, source, onLogLoaded
       ? Math.min(100, Math.round((importState.parsed / importState.total) * 100))
       : 0;
 
-  const readFile = (file: File, cb: (text: string) => void) => {
+  const readFile = (file: File, cb: (text: string) => void, onError: (message: string) => void) => {
     const reader = new FileReader();
+    reader.onerror = () => onError(reader.error?.message || 'the file could not be read');
     reader.onload = (e) => cb(typeof e.target?.result === 'string' ? e.target.result : '');
     reader.readAsText(file);
   };
@@ -88,7 +96,7 @@ export const SyncPanel: React.FC<SyncPanelProps> = ({ store, source, onLogLoaded
       store.setPlatformCatalog(parsed, file.name);
       setSelection({ kind: 'msg', id: parsed[0].id });
       setStatus(`Decoding the platform bus with ${file.name} (${parsed.length} messages). This is not vehicle-defs.`);
-    });
+    }, (message) => setStatus(`Could not read ${file.name}: ${message}`));
   };
 
   const resetDefs = () => {
@@ -120,6 +128,7 @@ export const SyncPanel: React.FC<SyncPanelProps> = ({ store, source, onLogLoaded
     // The worker only parses: the store sees the log through the replay transport, which
     // decodes each frame with the catalog active at that moment.
     readFile(file, (text) => {
+      if (importSeq.current !== id) return;
       const format = detectLogFormat(text) ?? (file.name.toLowerCase().endsWith('.asc') ? 'asc' : 'csv');
       const job = startLogIngest(
         { kind: 'parse-log', id, format, text },
@@ -156,6 +165,10 @@ export const SyncPanel: React.FC<SyncPanelProps> = ({ store, source, onLogLoaded
         }
       );
       if (!finished) logJob.current = job;
+    }, (message) => {
+      if (importSeq.current !== id) return;
+      setStatus(`Could not import ${file.name}: ${message}`);
+      setImportState({ status: 'error', name: file.name, message });
     });
   };
 
