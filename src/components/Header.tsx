@@ -25,6 +25,8 @@ interface HeaderProps {
   onWsUrlChange: (url: string) => void;
   wsToken: string;
   onWsTokenChange: (token: string) => void;
+  /** Editing the address and token is finished: Enter, or the focus left both fields. */
+  onWsSettingsDone: () => void;
   /** Producer named by the server heartbeat ("mock", "none", ...); null before the first one. */
   wsSource: string | null;
   wsStatus: WsStatus;
@@ -122,7 +124,15 @@ export const Header: React.FC<HeaderProps> = (p) => {
             </label>
           )}
           {p.source === 'websocket' && (
-            <label className="flex items-center gap-[6px]">
+            <label
+              className="flex items-center gap-[6px]"
+              onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget)) p.onWsSettingsDone();
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') p.onWsSettingsDone();
+              }}
+            >
               <input
                 value={p.wsUrl}
                 onChange={(e) => p.onWsUrlChange(e.target.value)}

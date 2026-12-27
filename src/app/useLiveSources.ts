@@ -52,6 +52,8 @@ export function useLiveSources(store: CaptureStore) {
   const webSerialRef = useRef<WebSerialCanAdapter | null>(null);
   const desktopRef = useRef<DesktopCanAdapter | null>(null);
   const webSocketRef = useRef<WebSocketStreamClient | null>(null);
+  /** Address and token the running stream client was started with. */
+  const wsAppliedRef = useRef<{ url: string; token: string } | null>(null);
   const rxCounterRef = useRef<number>(0);
 
   // Pause-on-trigger (fires on the first matching frame after arming).
@@ -128,6 +130,7 @@ export function useLiveSources(store: CaptureStore) {
           onHeartbeat: (hb) => setWsSource(hb.source),
         });
         webSocketRef.current = client;
+        wsAppliedRef.current = { url: wsUrl, token: wsToken };
         client.connect();
       }
     },
@@ -150,6 +153,17 @@ export function useLiveSources(store: CaptureStore) {
     [source, startLiveSource, stopLiveSources]
   );
 
+  /**
+   * Reconnects the running live stream when the address or the token was edited. Call it when
+   * the edit is finished, not per keystroke: the token must not go to a half-typed host.
+   */
+  const applyWsSettings = useCallback(() => {
+    const applied = wsAppliedRef.current;
+    if (source !== 'websocket' || !isRunning || (applied?.url === wsUrl && applied.token === wsToken)) return;
+    stopLiveSources();
+    startLiveSource('websocket');
+  }, [source, isRunning, wsUrl, wsToken, stopLiveSources, startLiveSource]);
+
   return {
     virtualBus,
     desktopHost,
@@ -170,6 +184,7 @@ export function useLiveSources(store: CaptureStore) {
     wsSource,
     wsToken,
     handleTokenChange,
+    applyWsSettings,
     sourceError,
     setSourceError,
     msgPerSec,
