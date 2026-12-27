@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { UdsPanel } from '@/components/UdsPanel';
 import { createStore } from './helpers';
@@ -7,7 +7,10 @@ import { DEFS } from '@/defs';
 import { composerServices } from '@/services/udsComposer';
 import { CanFrame } from '@/types/can';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 const REQ = 0x18da10f1;
 const RSP = 0x18daf110;
@@ -110,5 +113,28 @@ describe('UdsPanel freeze frames', () => {
     expect(none).toBeTruthy();
     fireEvent.change(screen.getByLabelText('service'), { target: { value: String(none.sid) } });
     expect(screen.queryByLabelText('sub-function')).toBeNull();
+  });
+});
+
+describe('UdsPanel live DIDs', () => {
+  it('marks a DID stale when the whole bus goes silent', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    vi.advanceTimersByTime(10);
+    const store = createStore();
+    const did = DEFS.vehicle.dids.find((d) => d.name === 'ENGINE_SPEED')!;
+    const id = [did.did >> 8, did.did & 0xff];
+    ingestIsoTp(store, REQ, [0x22, ...id], 1);
+    ingestIsoTp(store, RSP, [0x62, ...id, 0x1f, 0x40], 1.01);
+    const view = () => {
+      const { unmount } = render(<UdsPanel store={store} canTransmit={false} onTransmit={() => ({ ok: true })} />);
+      fireEvent.click(screen.getByRole('radio', { name: /live dids/i }));
+      const text = document.querySelector('tbody')?.textContent ?? '';
+      unmount();
+      return text;
+    };
+    expect(view()).toContain('fresh');
+    vi.advanceTimersByTime(did.staleAfterMs + 2000);
+    store.sampleSecond(1, 1);
+    expect(view()).toContain('stale');
   });
 });

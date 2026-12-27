@@ -241,7 +241,7 @@ export const UdsPanel: React.FC<UdsPanelProps> = ({ store, canTransmit, onTransm
                     </tr>
                   )}
                   {dids.map((d) => {
-                    const ageMs = Math.max(0, (store.lastTime - d.t) * 1000);
+                    const ageMs = Math.max(0, (store.lastTime + store.silentSec - d.t) * 1000);
                     const stale = d.def ? ageMs > d.def.staleAfterMs : false;
                     const fault = d.nrc !== undefined;
                     return (

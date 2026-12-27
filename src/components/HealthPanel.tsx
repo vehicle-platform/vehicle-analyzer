@@ -179,7 +179,7 @@ export const HealthPanel: React.FC<HealthPanelProps> = ({ store }) => {
                     // v0.29.0: heartbeat signals are prefixed per node (RT_CORE_NODE_MODE, CONN_UPTIME, ...).
                     const sig = (n: string) => msg.signals.find((s) => s.name.endsWith(n));
                     const v = frame?.decodedSignals ?? {};
-                    const ageMs = frame ? (now - frame.timestamp) * 1000 : null;
+                    const ageMs = frame ? (now + store.silentSec - frame.timestamp) * 1000 : null;
                     const late = ageMs !== null && msg.cycleTimeMs ? ageMs > 3 * msg.cycleTimeMs : true;
                     return (
                       <tr key={msg.id}>

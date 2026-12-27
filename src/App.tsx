@@ -86,7 +86,9 @@ export function App() {
     setActiveTab('session');
   };
 
-  useSampling(store, isReplaying, playbackSpeed, rxCounterRef, live.setMsgPerSec);
+  /** Speed of the source clock: 1 = live, the playback speed in a running replay, 0 = paused. */
+  const clockRate = isReplaySource(source) ? (isReplaying ? playbackSpeed : 0) : isRunning ? 1 : 0;
+  useSampling(store, isReplaying, playbackSpeed, clockRate, rxCounterRef, live.setMsgPerSec);
 
   // ------------------------------------------------------------ theme and keys
 
@@ -180,7 +182,7 @@ export function App() {
             onArmTrigger={live.armTrigger}
             canTransmit={source === 'virtual' && isRunning}
             onTransmit={(payload) => live.virtualBus.injectTesterRequest(payload)}
-            clockRate={isReplaySource(source) ? (isReplaying ? playbackSpeed : 0) : isRunning ? 1 : 0}
+            clockRate={clockRate}
             token={live.wsToken}
             onTokenChange={live.handleTokenChange}
             serverUrl={serverUrl}

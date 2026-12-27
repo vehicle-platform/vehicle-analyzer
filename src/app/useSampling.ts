@@ -6,15 +6,18 @@ export function useSampling(
   store: CaptureStore,
   isReplaying: boolean,
   playbackSpeed: number,
+  clockRate: number,
   rxCounterRef: { current: number },
   setMsgPerSec: (n: number) => void
 ) {
   const isReplayingRef = useRef(isReplaying);
   const playbackSpeedRef = useRef(playbackSpeed);
+  const clockRateRef = useRef(clockRate);
   useEffect(() => {
     isReplayingRef.current = isReplaying;
     playbackSpeedRef.current = playbackSpeed;
-  }, [isReplaying, playbackSpeed]);
+    clockRateRef.current = clockRate;
+  }, [isReplaying, playbackSpeed, clockRate]);
 
   useEffect(() => {
     let last = performance.now();
@@ -22,7 +25,7 @@ export function useSampling(
       const now = performance.now();
       const wallSec = (now - last) / 1000;
       last = now;
-      store.sampleSecond(wallSec * (isReplayingRef.current ? playbackSpeedRef.current : 1));
+      store.sampleSecond(wallSec * (isReplayingRef.current ? playbackSpeedRef.current : 1), clockRateRef.current);
       setMsgPerSec(Math.round(rxCounterRef.current / wallSec));
       rxCounterRef.current = 0;
     }, 1000);
