@@ -33,6 +33,19 @@ export const MATH_OP_LABEL: Record<MathOp, string> = {
   ratio: 'A ÷ B',
 };
 
+/** Channel label with the input names filled in. Both at once: a name may hold an `A` or a `B`. */
+export function mathChannelLabel(op: MathOp, a: string, b: string, scale: number): string {
+  const text = MATH_OP_LABEL[op].replace(/[AB]/g, (slot) => (slot === 'A' ? a : b));
+  return scale === 1 ? text : `${text} ×${scale}`;
+}
+
+/** The scale typed by the user (decimal point or comma); null when it is empty or not a number. */
+export function parseMathScale(text: string): number | null {
+  const cleaned = text.trim().replace(',', '.');
+  const value = Number(cleaned);
+  return cleaned === '' || !Number.isFinite(value) ? null : value;
+}
+
 import { csvQuoted } from './csv';
 import { SeriesLike, lowerBound } from '../state/ring';
 
