@@ -34,10 +34,22 @@ export const HeartbeatDtoSchema = z.object({
 });
 export type HeartbeatDto = z.infer<typeof HeartbeatDtoSchema>;
 
+export const SignalDtoSchema = z.object({
+  name: z.string().min(1),
+  /** The server sends booleans as 0/1; a text value (an enum name) cannot be plotted. */
+  value: z.union([z.number(), z.string()]),
+  unit: z.string().optional().catch(undefined),
+  timestamp_us: z.number(),
+  is_valid: z.unknown().optional(),
+});
+
 /** A batch carries raw frame entries (each validated on its own, so one bad frame does not drop the batch). */
 export const BatchDtoSchema = z.object({
   frames: z.array(z.unknown()).optional().catch(undefined),
+  /** Decoded signals (MQTT live source, D-109); read only when the batch has no frames. */
+  signals: z.array(z.unknown()).optional().catch(undefined),
   stats: z.unknown().optional(),
+  device_id: z.string().nullish().catch(undefined),
 });
 export type BatchDto = z.infer<typeof BatchDtoSchema>;
 

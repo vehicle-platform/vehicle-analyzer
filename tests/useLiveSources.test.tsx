@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import type { CanFrame } from '@/types/can';
+import type { LiveSignal } from '@/services/liveSignals';
 import type { StreamStatus } from '@/services/streamClient';
 import { createStore } from './components/helpers';
 
@@ -242,6 +243,7 @@ describe('useLiveSources', () => {
       url: string;
       token: string;
       onFrame: (f: CanFrame) => void;
+      onSignal: (s: LiveSignal) => void;
       onStatusChange: (s: StreamStatus) => void;
       onHeartbeat: (hb: { source: string }) => void;
     };
@@ -252,9 +254,11 @@ describe('useLiveSources', () => {
       opts.onStatusChange('connected');
       opts.onHeartbeat({ source: 'mqtt' });
       opts.onFrame(makeFrame(0x021, 5.0));
+      opts.onSignal({ name: 'Vehicle.Speed', value: 42, unit: '', time: 5, device: 'raspi' });
     });
     expect(result.current.wsStatus).toBe('connected');
     expect(result.current.wsSource).toBe('mqtt');
+    expect(store.history.get('live:raspi:Vehicle.Speed')?.length).toBe(1);
     expect(result.current.rxCounterRef.current).toBe(1);
 
     act(() => {

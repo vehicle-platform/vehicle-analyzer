@@ -5,6 +5,7 @@ import type { BusRole, CanFrame, DesktopAdapterKind, TelemetrySource } from '@/t
 import { VirtualCanBus } from '@/services/virtualBus';
 import { WebSerialCanAdapter } from '@/services/webSerialCan';
 import { DesktopCanAdapter, isDesktop } from '@/services/desktopCan';
+import { ingestLiveSignal } from '@/services/liveSignals';
 import { StreamStatus, WebSocketStreamClient } from '@/services/streamClient';
 import type { ReplayItem } from '@/services/replay';
 
@@ -126,6 +127,7 @@ export function useLiveSources(store: CaptureStore) {
           url: wsUrl,
           token: wsToken,
           onFrame: ingest,
+          onSignal: (s) => ingestLiveSignal(store, s),
           onStatusChange: setWsStatus,
           onHeartbeat: (hb) => setWsSource(hb.source),
         });
@@ -134,7 +136,7 @@ export function useLiveSources(store: CaptureStore) {
         client.connect();
       }
     },
-    [virtualBus, ingest, usbRole, desktopKind, desktopName, wsUrl, wsToken]
+    [store, virtualBus, ingest, usbRole, desktopKind, desktopName, wsUrl, wsToken]
   );
 
   // Start the default virtual source once; stop everything on unmount.
