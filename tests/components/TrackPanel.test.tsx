@@ -84,6 +84,13 @@ describe('TrackPanel states', () => {
     expect(screen.getByText(/No vehicle-server URL configured/)).toBeTruthy();
   });
 
+  it('keeps the URL input when the URL is cleared', () => {
+    const { rerender } = render(<TrackPanel {...props({ sessionId: null })} />);
+    const input = screen.getByLabelText('vehicle-server URL');
+    rerender(<TrackPanel {...props({ sessionId: null, serverUrl: '' })} />);
+    expect(screen.getByLabelText('vehicle-server URL')).toBe(input);
+  });
+
   it('says when no recorded session is selected', () => {
     render(<TrackPanel {...props({ sessionId: null })} />);
     expect(screen.getByText('No recorded session selected. Pick one in Sessions (E).')).toBeTruthy();
@@ -311,6 +318,20 @@ describe('TrackPanel seek', () => {
     fireEvent.click(canvas, { clientX: 200, clientY: 150 });
     expect(p.onSeekTime).not.toHaveBeenCalled();
     expect(screen.getByText('Open this session in Recorded sessions (E) to sync.')).toBeTruthy();
+  });
+
+  it('does not seek after a slow drag that moves one pixel per event', async () => {
+    const { p, canvas } = await setup();
+    await waitFor(() => {
+      fireEvent.click(canvas, { clientX: 200, clientY: 150 });
+      expect(p.onSeekTime).toHaveBeenCalled();
+    });
+    vi.mocked(p.onSeekTime).mockClear();
+    fireEvent.pointerDown(canvas, { button: 0, clientX: 190, clientY: 150 });
+    for (let x = 191; x <= 200; x++) fireEvent.pointerMove(canvas, { clientX: x, clientY: 150 });
+    fireEvent.pointerUp(canvas, { clientX: 200, clientY: 150 });
+    fireEvent.click(canvas, { clientX: 210, clientY: 150 }); // the track point moved along to x = 210
+    expect(p.onSeekTime).not.toHaveBeenCalled();
   });
 
   it('pans only with the primary button', async () => {

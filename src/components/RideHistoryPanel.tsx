@@ -108,6 +108,7 @@ export const RideHistoryPanel: React.FC<RideHistoryPanelProps> = ({ token, onTok
   const [status, setStatus] = useState('');
 
   const refresh = async () => {
+    if (busy) return; // the hotkey ignores the disabled button; two answers could land out of order
     if (!serverUrl.trim()) {
       setError('No vehicle-server URL configured.');
       setResponse(null);

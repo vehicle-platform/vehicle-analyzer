@@ -35,6 +35,8 @@ interface TrackPanelProps {
 
 const PADDING = 28;
 const SEEK_RADIUS_PX = 14;
+/** Pointer travel from the press point that turns a click into a drag. */
+const DRAG_THRESHOLD_PX = 2;
 
 const fmt = (n: number) => String(Number(n.toPrecision(4)));
 
@@ -60,7 +62,7 @@ export const TrackPanel: React.FC<TrackPanelProps> = ({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [noGps, setNoGps] = useState(false);
-  const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  const drag = useRef<{ startX: number; startY: number; x: number; y: number; moved: boolean } | null>(null);
   const suppressClick = useRef(false);
   // Editing the URL/token inputs must not fetch: the effects read the latest values from here.
   const connection = useRef({ serverUrl, token });
@@ -192,7 +194,8 @@ export const TrackPanel: React.FC<TrackPanelProps> = ({
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!viewRef.current.view || e.button !== 0) return;
     const p = localPoint(e);
-    drag.current = { x: p.x, y: p.y, moved: false };
+    suppressClick.current = false;
+    drag.current = { startX: p.x, startY: p.y, x: p.x, y: p.y, moved: false };
     e.currentTarget.setPointerCapture?.(e.pointerId);
   };
 
@@ -202,8 +205,10 @@ export const TrackPanel: React.FC<TrackPanelProps> = ({
     const p = localPoint(e);
     const dx = p.x - drag.current.x;
     const dy = p.y - drag.current.y;
-    if (Math.abs(dx) + Math.abs(dy) > 2) drag.current.moved = true;
-    drag.current = { x: p.x, y: p.y, moved: drag.current.moved };
+    // Measured from the press point: a slow drag moves only a pixel per event.
+    const { startX, startY } = drag.current;
+    const moved = drag.current.moved || Math.abs(p.x - startX) + Math.abs(p.y - startY) > DRAG_THRESHOLD_PX;
+    drag.current = { startX, startY, x: p.x, y: p.y, moved };
     viewRef.current = { sessionId, view: panView(current, dx, dy) };
     setViewVersion((value) => value + 1);
   };
@@ -229,14 +234,6 @@ export const TrackPanel: React.FC<TrackPanelProps> = ({
   const legendName = visibleTrack?.color?.name ?? 'speed';
   const legendUnit = visibleTrack?.color ? (visibleTrack.color.unit ?? '-') : 'm/s';
   const legendScale = useMemo(() => (visibleTrack ? colorScale(valuesForColor(visibleTrack), 16) : null), [visibleTrack]);
-
-  if (!serverUrl.trim()) {
-    return (
-      <div className="flex h-full select-none flex-col bg-term-bg">
-        <Empty>No vehicle-server URL configured. Set it here or in Sessions (E).</Empty>
-      </div>
-    );
-  }
 
   return (
     <div className="flex h-full select-none flex-col bg-term-bg">
@@ -276,7 +273,9 @@ export const TrackPanel: React.FC<TrackPanelProps> = ({
         </div>
       )}
 
-      {!sessionId ? (
+      {!serverUrl.trim() ? (
+        <Empty>No vehicle-server URL configured. Set it here or in Sessions (E).</Empty>
+      ) : !sessionId ? (
         <Empty>No recorded session selected. Pick one in Sessions (E).</Empty>
       ) : busy && !visibleTrack ? (
         <Empty>Loading track...</Empty>
