@@ -51,6 +51,24 @@ describe('vehicle-server /ws/live client', () => {
     expect(sources).toEqual(['mock']);
   });
 
+  it('ignores late events of a socket it has closed', () => {
+    vi.useFakeTimers();
+    const statuses: StreamStatus[] = [];
+    const sources: string[] = [];
+    const { c, ws: old } = client(statuses, sources);
+    c.disconnect();
+    c.connect();
+    const current = FakeSocket.last!;
+    current.onopen!();
+    expect(current).not.toBe(old);
+    old.onmessage?.({ data: JSON.stringify({ type: 'heartbeat', payload: { source: 'old', dropped: 0 } }) });
+    old.onclose?.({ code: 1005 });
+    expect(sources).toEqual([]);
+    vi.advanceTimersByTime(10_000);
+    expect(statuses.at(-1)).toBe('connected');
+    expect(FakeSocket.last).toBe(current); // no reconnect replaced the live socket
+  });
+
   it('does not retry after the server rejects the hello', () => {
     vi.useFakeTimers();
     const statuses: StreamStatus[] = [];

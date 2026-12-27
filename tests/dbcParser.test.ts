@@ -43,6 +43,27 @@ describe('decoding', () => {
     expect(v.COOLANT_TEMP).toBe(0x55 - 40);
   });
 
+  it('decodes a multiplexed signal only when the multiplexor selects it', () => {
+    const [msg] = parseDbcText(`BO_ 256 Mux: 8 ECU
+ SG_ PAGE M : 0|8@1+ (1,0) [0|255] "" Vector__XXX
+ SG_ OIL_TEMP m0 : 8|8@1+ (1,-40) [-40|215] "degC" Vector__XXX
+ SG_ GEAR m1 : 8|8@1+ (1,0) [0|6] "" Vector__XXX
+ SG_ COUNTER : 56|8@1+ (1,0) [0|255] "" Vector__XXX
+`);
+    expect(decodeFrameSignals([0, 130, 0, 0, 0, 0, 0, 7], msg)).toEqual({ PAGE: 0, OIL_TEMP: 90, COUNTER: 7 });
+    expect(decodeFrameSignals([1, 3, 0, 0, 0, 0, 0, 8], msg)).toEqual({ PAGE: 1, GEAR: 3, COUNTER: 8 });
+    expect(decodeFrameSignals([9, 3, 0, 0, 0, 0, 0, 9], msg)).toEqual({ PAGE: 9, COUNTER: 9 });
+  });
+
+  it('leaves out signals below a nested multiplexor instead of guessing their selector', () => {
+    const [msg] = parseDbcText(`BO_ 256 Nested: 8 ECU
+ SG_ PAGE M : 0|8@1+ (1,0) [0|255] "" Vector__XXX
+ SG_ SUB m1M : 8|8@1+ (1,0) [0|255] "" Vector__XXX
+ SG_ VALUE m1 : 16|8@1+ (1,0) [0|255] "" Vector__XXX
+`);
+    expect(decodeFrameSignals([1, 1, 5, 0, 0, 0, 0, 0], msg)).toEqual({ PAGE: 1, SUB: 1 });
+  });
+
   it('decodes Intel signed values across bytes', () => {
     expect(extractRawValue([0x18, 0xfc], sig({ bitLength: 16, isSigned: true }))).toBe(-1000);
     expect(extractRawValue([0b1010_0000], sig({ startBit: 4, bitLength: 4 }))).toBe(0b1010);
