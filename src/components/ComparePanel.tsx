@@ -110,8 +110,8 @@ export const ComparePanel: React.FC<ComparePanelProps> = ({ token, onTokenChange
   const [sessions, setSessions] = useState<SessionRow[]>([]);
   const [idA, setIdA] = useState('');
   const [idB, setIdB] = useState('');
-  const [dataA, setDataA] = useState<SeriesResponse | null>(null);
-  const [dataB, setDataB] = useState<SeriesResponse | null>(null);
+  // The sessions the data belongs to are stored with it: the selection can change without a new load.
+  const [loaded, setLoaded] = useState<{ idA: string; idB: string; a: SeriesResponse; b: SeriesResponse } | null>(null);
   const [channel, setChannel] = useState('');
   const [axis, setAxis] = useState<CompareAxis>('time');
   const [status, setStatus] = useState('');
@@ -156,8 +156,7 @@ export const ComparePanel: React.FC<ComparePanelProps> = ({ token, onTokenChange
     };
     try {
       const [a, b, sa, sb] = await Promise.all([client.getSeries(idA), client.getSeries(idB), summaryOf(idA), summaryOf(idB)]);
-      setDataA(a);
-      setDataB(b);
+      setLoaded({ idA, idB, a, b });
       setSummaryA(sa.summary);
       setSummaryB(sb.summary);
       setSummaryError([sa.error, sb.error].filter((message): message is string => message !== null).join(' · ') || null);
@@ -205,9 +204,9 @@ export const ComparePanel: React.FC<ComparePanelProps> = ({ token, onTokenChange
     };
   }, [showTracks, idA, idB, trackNonce]);
 
-  const channels = useMemo(() => (dataA && dataB ? commonChannels(dataA.series, dataB.series) : []), [dataA, dataB]);
-  const chA = useMemo(() => (dataA && channel ? sessionChannel(dataA, idA, channel) : null), [dataA, idA, channel]);
-  const chB = useMemo(() => (dataB && channel ? sessionChannel(dataB, idB, channel) : null), [dataB, idB, channel]);
+  const channels = useMemo(() => (loaded ? commonChannels(loaded.a.series, loaded.b.series) : []), [loaded]);
+  const chA = useMemo(() => (loaded && channel ? sessionChannel(loaded.a, loaded.idA, channel) : null), [loaded, channel]);
+  const chB = useMemo(() => (loaded && channel ? sessionChannel(loaded.b, loaded.idB, channel) : null), [loaded, channel]);
   const dist = distanceAvailability(chA, chB);
   const effectiveAxis: CompareAxis = axis === 'distance' && !dist.ok ? 'time' : axis;
 
@@ -294,7 +293,7 @@ export const ComparePanel: React.FC<ComparePanelProps> = ({ token, onTokenChange
           {showTracks ? 'Hide tracks' : 'Tracks'}
         </TermButton>
       </div>
-      {!dist.ok && dataA && dataB && <Note className="px-[14px] pt-1 text-term-amber">Distance axis unavailable: {dist.reason}</Note>}
+      {!dist.ok && loaded && <Note className="px-[14px] pt-1 text-term-amber">Distance axis unavailable: {dist.reason}</Note>}
 
       {showTracks && (
         <div className="px-[14px] py-1">
@@ -334,13 +333,13 @@ export const ComparePanel: React.FC<ComparePanelProps> = ({ token, onTokenChange
           </Note>
         </>
       ) : (
-        <Empty>{dataA && dataB ? 'Nothing to compare for this channel.' : 'Pick two sessions (Refresh first) and press Compare.'}</Empty>
+        <Empty>{loaded ? 'Nothing to compare for this channel.' : 'Pick two sessions (Refresh first) and press Compare.'}</Empty>
       )}
 
       {summaryError && <Note className="px-[14px] py-1 text-term-amber">Ride summary unavailable: {summaryError}</Note>}
       {summaryRows.length > 0 && (
         <div className="border-t border-term-rule">
-          <ListHead aside={`${summaryRows.length} row${summaryRows.length === 1 ? '' : 's'}`}>ride summaries</ListHead>
+          <ListHead aside={`${summaryRows.length} row${summaryRows.length === 1 ? '' : 's'}`}>{`ride summaries: A ${loaded?.idA ?? ''}, B ${loaded?.idB ?? ''}`}</ListHead>
           <table className="w-full border-collapse" aria-label="Ride summaries A vs B">
             <thead>
               <tr>

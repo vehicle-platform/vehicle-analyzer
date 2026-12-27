@@ -183,9 +183,12 @@ describe('SessionPanel extended coverage', () => {
     fireEvent.click(screen.getByText('clear'));
     expect(screen.getByText('20261101-100000-aaaa')).toBeTruthy();
 
-    // Select via hotkey j, then click Load all
+    // The first j selects the newest session, the second the one with series; then click Load all
     fireEvent.keyDown(window, { key: 'j' });
-    await waitFor(() => expect(onSelect).toHaveBeenCalled());
+    await waitFor(() => expect(onSelect).toHaveBeenLastCalledWith('20261102-100000-bbbb'));
+    fireEvent.keyDown(window, { key: 'j' });
+    await waitFor(() => expect(onSelect).toHaveBeenLastCalledWith('20261101-100000-aaaa'));
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Load all' }).disabled).toBe(false));
     fireEvent.click(screen.getByText('Load all'));
     await waitFor(() => expect(onLoad).toHaveBeenCalled());
   });
